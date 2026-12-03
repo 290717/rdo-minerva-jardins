@@ -68,57 +68,22 @@ def salvar_dados(dados_dict, nome_tabela):
         return False
 
 
-def atualizar_dados(dados_dict, nome_tabela, registro_id):
-    try:
-        supabase.table(nome_tabela).update(dados_dict).eq("id", registro_id).execute()
-        return True
-    except Exception as e:
-        st.error(f"Erro ao atualizar no banco ({nome_tabela}): {e}")
-        return False
-
-
 def criar_pdf_rdo(df_dados, lista_fotos):
     pdf = FPDF()
     pdf.add_page()
 
     pdf.set_font("Arial", "B", 16)
     pdf.cell(0, 10, "RELATORIO DIARIO DE OBRA (RDO) - MINERVA", ln=True, align="C")
-    pdf.set_font("Arial", "I", 11)
-    pdf.cell(0, 6, "Obra: Jardins de Nazare", ln=True, align="C")
-    pdf.ln(6)
-
-    # Dicionário para traduzir os nomes técnicos do banco para nomes formais no PDF
-    nomes_bonitos = {
-        "data": "Data do Relatorio",
-        "clima_manha": "Clima (Manha)",
-        "clima_tarde": "Clima (Tarde)",
-        "condicao": "Condicao de Trabalho",
-        "horas_paradas": "Horas Paradas (Chuva)",
-        "terceiros": "Empresas / Visitas Presentes",
-        "obs_visitas": "Detalhes das Visitas",
-        "atividades": "Resumo das Atividades Executadas"
-    }
+    pdf.ln(5)
 
     if not df_dados.empty:
         ultimo_rdo = df_dados.drop(columns="id", errors="ignore").iloc[-1]
+        pdf.set_font("Arial", size=11)
 
         for coluna, valor in ultimo_rdo.items():
-            rotulo = nomes_bonitos.get(coluna, coluna.replace("_", " ").title())
-            valor_str = str(valor) if pd.notna(valor) and str(valor).strip() != "" else "Nao informado"
-
-            if coluna == "horas_paradas":
-                valor_str = f"{valor_str}h"
-
-            # Rótulo em negrito
-            pdf.set_font("Arial", "B", 11)
-            rotulo_limpo = f"{rotulo}: ".encode("latin-1", "replace").decode("latin-1")
-            pdf.write(7, rotulo_limpo)
-
-            # Conteúdo em fonte normal
-            pdf.set_font("Arial", "", 11)
-            valor_limpo = f"{valor_str}\n".encode("latin-1", "replace").decode("latin-1")
-            pdf.write(7, valor_limpo)
-            pdf.ln(2)
+            texto = f"{coluna}: {valor}".encode("latin-1", "replace").decode("latin-1")
+            pdf.multi_cell(0, 8, texto)
+            pdf.ln(1)
     else:
         pdf.set_font("Arial", size=11)
         pdf.cell(0, 10, "Nenhum dado de RDO registrado na planilha ainda.", ln=True)
@@ -206,56 +171,23 @@ if pagina == "📋 RDO / Clima":
     obs_visitas = st.text_input("Detalhes das visitas (Ex: Técnico da Saint-Gobain validou fachada norte)")
     atividades = st.text_area("Resumo das Atividades Executadas Hoje")
 
-    # Carrega dados existentes para validar duplicidade
-    df_rdo_completo = carregar_dados("rdo_diario")
-    data_str = data_rdo.strftime("%d/%m/%Y")
-
-    dados_para_salvar = {
-        "data": data_str,
-        "clima_manha": clima_m,
-        "clima_tarde": clima_t,
-        "condicao": condicao,
-        "horas_paradas": float(horas_chuva),
-        "terceiros": ", ".join(empresas),
-        "obs_visitas": obs_visitas,
-        "atividades": atividades
-    }
-
-    # Verifica se já existe um RDO salvo para a data selecionada
-    rdo_existente = pd.DataFrame()
-    if not df_rdo_completo.empty and "data" in df_rdo_completo.columns:
-        rdo_existente = df_rdo_completo[df_rdo_completo["data"] == data_str]
-
-    if not rdo_existente.empty:
-        st.warning(f"⚠️ Já existe um RDO salvo para o dia *{data_str}*.")
-        if st.button("🔄 Atualizar RDO Existente deste Dia", type="primary"):
-            id_existente = int(rdo_existente.iloc[-1]["id"])
-            if atualizar_dados(dados_para_salvar, "rdo_diario", id_existente):
-                st.success(f"✅ RDO do dia {data_str} atualizado com sucesso!")
-                st.rerun()
-    else:
-        if st.button("Salvar RDO do Dia", type="primary"):
-            if not atividades.strip():
-                st.error("❌ Preencha o 'Resumo das Atividades Executadas Hoje' antes de salvar.")
-            elif salvar_dados(dados_para_salvar, "rdo_diario"):
-                st.success("✅ RDO salvo na nuvem com sucesso!")
-                st.rerun()
+    if st.button("Salvar RDO do Dia", type="primary"):
+        ok = salvar_dados({
+            "data": data_rdo.strftime("%d/%m/%Y"),
+            "clima_manha": clima_m,
+            "clima_tarde": clima_t,
+            "condicao": condicao,
+            "horas_paradas": float(horas_chuva),
+            "terceiros": ", ".join(empresas),
+            "obs_visitas": obs_visitas,
+            "atividades": atividades
+        }, "rdo_diario")
+        if ok:
+            st.success("✅ RDO salvo na nuvem com sucesso!")
 
     # --- GERADOR DE PDF COM FOTOS NA ABA 1 ---
     st.divider()
     st.subheader("📄 Gerar Relatório Diário em PDF (Com Fotos)")
-
-    if not df_rdo_completo.empty and "data" in df_rdo_completo.columns:
-        datas_unicas = df_rdo_completo["data"].dropna().unique().tolist()
-        datas_ordenadas = sorted(
-            datas_unicas,
-            key=lambda d: datetime.strptime(d, "%d/%m/%Y"),
-            reverse=True
-        )
-        data_escolhida = st.selectbox("Selecione o dia do RDO para gerar o PDF:", datas_ordenadas)
-    else:
-        data_escolhida = None
-        st.info("Nenhum RDO salvo encontrado no banco ainda.")
 
     fotos_galeria = st.file_uploader(
         "Anexar fotos do serviço executado (JPG ou PNG):",
@@ -279,17 +211,15 @@ if pagina == "📋 RDO / Clima":
     if foto_camera is not None:
         fotos_enviadas.append(foto_camera)
 
-    if data_escolhida and st.button(f"Preparar PDF do RDO ({data_escolhida})"):
-        df_rdo_filtrado = df_rdo_completo[df_rdo_completo["data"] == data_escolhida]
-        pdf_pronto = criar_pdf_rdo(df_rdo_filtrado, fotos_enviadas)
+    if st.button("Preparar PDF do Último RDO"):
+        df_rdo_atual = carregar_dados("rdo_diario")
+        pdf_pronto = criar_pdf_rdo(df_rdo_atual, fotos_enviadas)
 
-        st.success(f"PDF do dia {data_escolhida} gerado com sucesso! Clique abaixo para baixar.")
-        data_arquivo = datetime.strptime(data_escolhida, "%d/%m/%Y").strftime("%Y%m%d")
-
+        st.success("PDF gerado com sucesso! Clique abaixo para baixar.")
         st.download_button(
             label="📥 Baixar Relatório RDO em PDF",
             data=pdf_pronto,
-            file_name=f"RDO_Minerva_Jardins_{data_arquivo}.pdf",
+            file_name=f"RDO_Minerva_Jardins_{datetime.today().strftime('%Y%m%d')}.pdf",
             mime="application/pdf"
         )
 
