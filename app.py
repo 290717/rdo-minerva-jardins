@@ -246,15 +246,15 @@ if pagina == "📋 RDO / Clima":
     st.subheader("📄 Gerar Relatório Diário em PDF (Com Fotos)")
 
     
-if not df_rdo_completo.empty and "data" in df_rdo_completo.columns:
-        datas_unicas = [d for d in df_rdo_completo["data"].dropna().unique() if str(d).strip() != ""]
-        datas_ordenadas = sorted(
+  if not df_rdo_completo.empty and "data" in df_rdo_completo.columns:
+          datas_unicas = [d for d in df_rdo_completo["data"].dropna().unique() if str(d).strip() != ""]
+          datas_ordenadas = sorted(
             datas_unicas,
             key=lambda d: pd.to_datetime(str(d).strip(), dayfirst=True, errors="coerce"),
             reverse=True
-        )
-        data_escolhida = st.selectbox("Selecione o dia do RDO para gerar o PDF:", datas_ordenadas)
-else:
+          )
+          data_escolhida = st.selectbox("Selecione o dia do RDO para gerar o PDF:", datas_ordenadas)
+  else:
         data_escolhida = None
         st.info("Nenhum RDO salvo encontrado no banco ainda.")
 
