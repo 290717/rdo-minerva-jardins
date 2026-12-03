@@ -254,7 +254,7 @@ if not df_rdo_completo.empty and "data" in df_rdo_completo.columns:
             reverse=True
         )
         data_escolhida = st.selectbox("Selecione o dia do RDO para gerar o PDF:", datas_ordenadas)
-    else:
+else:
         data_escolhida = None
         st.info("Nenhum RDO salvo encontrado no banco ainda.")
 
