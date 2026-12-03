@@ -87,7 +87,6 @@ def criar_pdf_rdo(df_dados, lista_fotos):
     pdf.cell(0, 6, "Obra: Jardins de Nazare", ln=True, align="C")
     pdf.ln(6)
 
-    # Dicionário para traduzir os nomes técnicos do banco para nomes formais no PDF
     nomes_bonitos = {
         "data": "Data do Relatorio",
         "clima_manha": "Clima (Manha)",
@@ -109,12 +108,10 @@ def criar_pdf_rdo(df_dados, lista_fotos):
             if coluna == "horas_paradas":
                 valor_str = f"{valor_str}h"
 
-            # Rótulo em negrito
             pdf.set_font("Arial", "B", 11)
             rotulo_limpo = f"{rotulo}: ".encode("latin-1", "replace").decode("latin-1")
             pdf.write(7, rotulo_limpo)
 
-            # Conteúdo em fonte normal
             pdf.set_font("Arial", "", 11)
             valor_limpo = f"{valor_str}\n".encode("latin-1", "replace").decode("latin-1")
             pdf.write(7, valor_limpo)
@@ -206,7 +203,6 @@ if pagina == "📋 RDO / Clima":
     obs_visitas = st.text_input("Detalhes das visitas (Ex: Técnico da Saint-Gobain validou fachada norte)")
     atividades = st.text_area("Resumo das Atividades Executadas Hoje")
 
-    # Carrega dados existentes para validar duplicidade
     df_rdo_completo = carregar_dados("rdo_diario")
     data_str = data_rdo.strftime("%d/%m/%Y")
 
@@ -221,7 +217,6 @@ if pagina == "📋 RDO / Clima":
         "atividades": atividades
     }
 
-    # Verifica se já existe um RDO salvo para a data selecionada
     rdo_existente = pd.DataFrame()
     if not df_rdo_completo.empty and "data" in df_rdo_completo.columns:
         rdo_existente = df_rdo_completo[df_rdo_completo["data"] == data_str]
@@ -245,8 +240,7 @@ if pagina == "📋 RDO / Clima":
     st.divider()
     st.subheader("📄 Gerar Relatório Diário em PDF (Com Fotos)")
 
-    
-if not df_rdo_completo.empty and "data" in df_rdo_completo.columns:
+    if not df_rdo_completo.empty and "data" in df_rdo_completo.columns:
         datas_unicas = [d for d in df_rdo_completo["data"].dropna().unique() if str(d).strip() != ""]
         datas_ordenadas = sorted(
             datas_unicas,
@@ -263,6 +257,9 @@ if not df_rdo_completo.empty and "data" in df_rdo_completo.columns:
         type=["jpg", "jpeg", "png"],
         accept_multiple_files=True
     )
+
+    if "mostrar_camera" not in st.session_state:
+        st.session_state.mostrar_camera = False
 
     texto_botao = "❌ Fechar Câmera" if st.session_state.mostrar_camera else "📷 Tirar Foto na Hora"
     if st.button(texto_botao):
@@ -282,14 +279,7 @@ if not df_rdo_completo.empty and "data" in df_rdo_completo.columns:
         pdf_pronto = criar_pdf_rdo(df_rdo_filtrado, fotos_enviadas)
 
         st.success(f"PDF do dia {data_escolhida} gerado com sucesso! Clique abaixo para baixar.")
-        data_arquivo = datetime.strptime(data_escolhida, "%d/%m/%Y").strftime("%Y%m%d")
-
-        st.download_button(
-            label="📥 Baixar Relatório RDO em PDF",
-            data=pdf_pronto,
-            file_name=f"RDO_Minerva_Jardins_{data_arquivo}.pdf",
-            mime="application/pdf"
-        )
+        data_limpa = pd.to_datetime(str(data_escolhida).strip(), dayfirst=True, errors="coerce")
 
 # ==========================================
 # ABA 2: ALOCAÇÃO DE EQUIPES POR APARTAMENTO
