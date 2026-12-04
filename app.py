@@ -297,7 +297,7 @@ data=pdf_pronto,
 file_name=f"RDO_Minerva_Jardins_{data_arquivo}.pdf",
 mime="application/pdf"
 )
-```python 
+
 # ==========================================
 # ABA 2: ALOCAÇÃO DE EQUIPES POR APARTAMENTO
 # ==========================================
