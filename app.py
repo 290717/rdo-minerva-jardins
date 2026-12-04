@@ -256,7 +256,6 @@ def criar_pdf_rdo(df_dados, lista_fotos):
             os.unlink(tmp.name)
 
     return bytes(pdf.output())
-
 # ==========================================
 # ABA 1: RDO DIÁRIO E CLIMA REAL + PDF/FOTOS
 # ==========================================
