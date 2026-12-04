@@ -290,6 +290,14 @@ if pagina == "📋 RDO / Clima":
             mime="application/pdf"
         )
 
+data_arquivo = data_limpa.strftime("%Y%m%d") if pd.notna(data_limpa) else str(data_escolhida).replace("/", "-")
+st.download_button(
+label="📥 Baixar Relatório RDO em PDF",
+data=pdf_pronto,
+file_name=f"RDO_Minerva_Jardins_{data_arquivo}.pdf",
+mime="application/pdf"
+)
+```python 
 # ==========================================
 # ABA 2: ALOCAÇÃO DE EQUIPES POR APARTAMENTO
 # ==========================================
@@ -297,228 +305,159 @@ elif pagina == "👷 Equipes / Apartamentos":
     st.subheader("Rastreabilidade de Equipes por Pavimento/Unidade")
     c1, c2, c3 = st.columns(3)
     with c1:
+        data_eq = st.date_input("Data da Alocação", datetime.today())
         colab = st.text_input("Nome do Colaborador ou Líder de Equipe")
-        emp_colab = st.selectbox("Empresa", ("Construtora Minerva", "Cerqueira", "Saint-Gobain-Monocapa", "DWG Hidraulica", "FG Elétrica", "Infra de ar-condicionado","Outras"))
+        emp_colab = st.selectbox("Empresa", ("Construtora Minerva", "Cerqueira", "Saint-Gobain-Monocapa", "DWG Hidraulica", "FG Elétrica", "Outra"))
     with c2:
         pav = st.selectbox("Pavimento", (
             "Subsolo", "Térreo", "1º Pavimento", "2º Pavimento", "3º Pavimento",
             "4º Pavimento", "5º Pavimento", "6º Pavimento", "7º Pavimento",
-            "8º Pavimento", "9º Pavimento", "Cobertura", "Fachada", "Muro", "Administrativo"
+            "8º Pavimento", "9º Pavimento", "Cobertura", "Fachada", "Área Comum"
         ))
-        apto = st.text_input("Apartamento ou Local (Ex: Apto 102, Hall)")
+        unidade = st.text_input("Apartamento / Setor (Ex: Apto 101, Hall, Fachada Norte)")
     with c3:
-        serv = st.selectbox("Serviço Executado", (
-            "Alvenaria", "Monocapa", "Contrapiso", "Hidráulica", "Elétrica",
-            "Impermeabilização", "Gesso", "Drywall", "Carpintaria","Cremalheira", "Pintura", "Armador", "Administrativo","
-        ))
-        status_serv = st.selectbox("Status", ("Iniciado", "Em Andamento", "Concluído"))
+        servico_eq = st.text_input("Serviço Executado (Ex: Alvenaria, Reboco, Elétrica)")
+        qtd_pessoas = st.number_input("Quantidade de Profissionais na Equipe", min_value=1, max_value=50, value=1)
 
-    if st.button("Registrar Alocação de Equipe"):
-        ok = salvar_dados({
-            "data": datetime.today().strftime("%d/%m/%Y"),
-            "colaborador": colab,
-            "empresa": emp_colab,
-            "pavimento": pav,
-            "unidade": apto,
-            "servico": serv,
-            "status": status_serv
-        }, "alocacao_equipes")
-        if ok:
-            st.success(f"✅ {colab} registrado no {pav} ({apto})!")
+    if st.button("Salvar Alocação de Equipe", type="primary"):
+        if not colab.strip():
+            st.error("❌ Informe o nome do colaborador ou líder da equipe.")
+        else:
+            ok = salvar_dados({
+                "data": data_eq.strftime("%d/%m/%Y"),
+                "colaborador": colab,
+                "empresa": emp_colab,
+                "pavimento": pav,
+                "unidade": unidade,
+                "servico": servico_eq,
+                "quantidade": int(qtd_pessoas)
+            }, "equipes")
+            if ok:
+                st.success("✅ Equipe registrada com sucesso!")
+                st.rerun()
+
+    st.divider()
+    st.markdown("### 📋 Histórico de Equipes Alocadas")
+    df_equipes = carregar_dados("equipes")
+    if not df_equipes.empty:
+        st.dataframe(df_equipes.drop(columns=["id"], errors="ignore"), use_container_width=True)
+    else:
+        st.info("Nenhum registro de equipe encontrado.")
 
 # ==========================================
 # ABA 3: CONTROLE DE CONCRETAGEM
 # ==========================================
 elif pagina == "🚛 Concretagem":
-    st.subheader("Recebimento de Concreto Usinado")
-    cc1, cc2, cc3 = st.columns(3)
-    with cc1:
-        concreteira = st.text_input("Concreteira (Ex: Polimix, Votorantim)")
-        nf = st.text_input("Número da Nota Fiscal / Ticket")
-    with cc2:
-        peca = st.text_input("Peça Concretada (Ex: Pilares 2º Pav)")
-        fck = st.selectbox("FCK de Projeto (MPa)", (20, 25, 30, 35, 40))
-    with cc3:
-        vol_m3 = st.number_input("Volume (m³)", min_value=0.5, step=0.5)
-        slump = st.number_input("Slump Obtido na Obra (cm)", min_value=1, max_value=30, value=12)
+    st.subheader("Controle Tecnológico de Concretagem")
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        data_conc = st.date_input("Data da Concretagem", datetime.today())
+        elemento = st.text_input("Elemento Estrutural (Ex: Laje 3º Pav, Pilares Térreo)")
+    with c2:
+        concreteira = st.text_input("Concreteira / Fornecedor")
+        fck = st.selectbox("FCK Especificado (MPa)", ("25 MPa", "30 MPa", "35 MPa", "40 MPa", "45 MPa"))
+    with c3:
+        volume = st.number_input("Volume Lançado (m³)", min_value=0.5, max_value=500.0, step=0.5)
+        slump = st.text_input("Slump Test Medido (Ex: 12 ± 2 cm)")
 
-    status_conc = st.radio("Status do Recebimento", ("Aprovado", "Aprovado com Aditivo", "Recusado"), horizontal=True)
+    obs_conc = st.text_area("Observações / Rastreabilidade de Caminhões e CPs")
 
-    if st.button("Salvar Caminhão de Concreto"):
-        ok = salvar_dados({
-            "data": datetime.today().strftime("%d/%m/%Y"),
-            "concreteira": concreteira,
-            "nf": nf,
-            "peca": peca,
-            "fck": int(fck),
-            "volume_m3": float(vol_m3),
-            "slump_cm": int(slump),
-            "status": status_conc
-        }, "concretagem")
-        if ok:
-            st.success(f"✅ Caminhão NF {nf} ({vol_m3} m³) registrado!")
+    if st.button("Salvar Registro de Concretagem", type="primary"):
+        if not elemento.strip():
+            st.error("❌ Informe o elemento estrutural concretado.")
+        else:
+            ok = salvar_dados({
+                "data": data_conc.strftime("%d/%m/%Y"),
+                "elemento": elemento,
+                "concreteira": concreteira,
+                "fck": fck,
+                "volume": float(volume),
+                "slump": slump,
+                "observacoes": obs_conc
+            }, "concretagem")
+            if ok:
+                st.success("✅ Concretagem registrada com sucesso!")
+                st.rerun()
+
+    st.divider()
+    st.markdown("### 📋 Histórico de Concretagens")
+    df_conc = carregar_dados("concretagem")
+    if not df_conc.empty:
+        st.dataframe(df_conc.drop(columns=["id"], errors="ignore"), use_container_width=True)
+    else:
+        st.info("Nenhum registro de concretagem encontrado.")
 
 # ==========================================
-# ABA 4: RNC (CONTROLE DE QUALIDADE)
+# ABA 4: RNC (REGISTRO DE NÃO CONFORMIDADE)
 # ==========================================
 elif pagina == "📌 RNC (Qualidade)":
-    st.subheader("Registro de Não Conformidade (RNC)")
-    ci1, ci2 = st.columns(2)
-    with ci1:
-        local_issue = st.text_input("Local da Não Conformidade (Ex: Pilar P14 - Térreo)")
-        disc_issue = st.selectbox("Disciplina", (
-            "Estrutura", "Alvenaria", "Monocapa / Fachada", "Instalações",
-            "Drywall", "Carpintaria", "Contrapiso", "Hidraulica", "Elétrica", "Segurança do Trabalho"
+    st.subheader("Gestão da Qualidade - Registro de Não Conformidade (RNC)")
+    c1, c2 = st.columns(2)
+    with c1:
+        data_rnc = st.date_input("Data da Ocorrência", datetime.today())
+        local_rnc = st.text_input("Local / Pavimento / Apartamento")
+        responsavel_rnc = st.selectbox("Empresa Responsável", (
+            "Equipe Própria Minerva", "Cerqueira (Empreiteira)", "Saint-Gobain (Monocapa)",
+            "DWG Hidráulica", "FG Elétrica", "Outros"
         ))
-    with ci2:
-        resp_issue = st.selectbox("Responsável pela Correção", ("Mestre de Obras", "Cerqueira", "Saint-Gobain", "Equipe Minerva"))
-        prazo_issue = st.date_input("Prazo Limite para Correção")
+    with c2:
+        gravidade = st.selectbox("Gravidade", ("Baixa", "Média", "Alta / Crítica"))
+        status_rnc = st.selectbox("Status", ("Aberta", "Em Correção", "Concluída / Validada"))
+        prazo_rnc = st.date_input("Prazo para Correção", datetime.today())
 
-    desc_issue = st.text_area("Descrição detalhada do problema")
+    descricao_rnc = st.text_area("Descrição da Não Conformidade e Ação Corretiva")
 
-    if st.button("Abrir RNC de Qualidade"):
-        ok = salvar_dados({
-            "data_abertura": datetime.today().strftime("%d/%m/%Y"),
-            "local": local_issue,
-            "disciplina": disc_issue,
-            "descricao": desc_issue,
-            "responsavel": resp_issue,
-            "prazo": prazo_issue.strftime("%d/%m/%Y"),
-            "status": "Aberto"
-        }, "issues")
-        if ok:
-            st.warning(f"📌 RNC aberta e atribuída para: {resp_issue}")
+    if st.button("Salvar RNC", type="primary"):
+        if not descricao_rnc.strip():
+            st.error("❌ Descreva a não conformidade antes de salvar.")
+        else:
+            ok = salvar_dados({
+                "data": data_rnc.strftime("%d/%m/%Y"),
+                "local": local_rnc,
+                "responsavel": responsavel_rnc,
+                "gravidade": gravidade,
+                "status": status_rnc,
+                "prazo": prazo_rnc.strftime("%d/%m/%Y"),
+                "descricao": descricao_rnc
+            }, "rnc")
+            if ok:
+                st.success("✅ RNC registrada com sucesso!")
+                st.rerun()
+
+    st.divider()
+    st.markdown("### 📋 Painel de RNCs")
+    df_rnc = carregar_dados("rnc")
+    if not df_rnc.empty:
+        st.dataframe(df_rnc.drop(columns=["id"], errors="ignore"), use_container_width=True)
+    else:
+        st.info("Nenhuma RNC registrada até o momento.")
 
 # ==========================================
-# ABA 5:COORDENADOR GERAL(VISUALIZAÇÃO)
+# ABA 5: PAINEL DO COORDENADOR GERAL
 # ==========================================
 elif pagina == "📊 Coordenador Geral":
-    st.subheader("📊 Visão Gerencial em Tempo Real")
-    st.info("Dados sincronizados na nuvem. Dê dois cliques em qualquer célula para editar e clique em Salvar.")
+    st.subheader("Indicadores Executivos da Obra - Jardins de Nazaré")
 
-    tab_v1, tab_v2, tab_v3, tab_v4 = st.tabs(("Histórico RDO", "Mapa de Equipes", "Concretagem", "RNCs Abertas"))
+    df_rdo = carregar_dados("rdo_diario")
+    df_eq = carregar_dados("equipes")
+    df_conc = carregar_dados("concretagem")
+    df_rnc = carregar_dados("rnc")
 
-    def exibir_tabela_editavel(nome_tabela, chave_unica):
-        df_atual = carregar_dados(nome_tabela)
-        if not df_atual.empty:
-            col_data = "data" if "data" in df_atual.columns else ("data_abertura" if "data_abertura" in df_atual.columns else None)
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("RDOs Registrados", len(df_rdo))
 
-            if col_data:
-                df_atual["_dt_sort"] = pd.to_datetime(df_atual[col_data], format="%d/%m/%Y", errors="coerce")
-                df_atual = df_atual.sort_values(by=["_dt_sort", "id"], ascending=[False, False]).drop(columns=["_dt_sort"])
-                datas_unicas = df_atual[col_data].dropna().unique()
+    total_horas_chuva = pd.to_numeric(df_rdo["horas_paradas"], errors="coerce").sum() if (not df_rdo.empty and "horas_paradas" in df_rdo.columns) else 0.0
+    m2.metric("Horas Paradas (Chuva)", f"{total_horas_chuva:.1f}h")
 
-                for data_dia in datas_unicas:
-                    df_dia = df_atual[df_atual[col_data] == data_dia].reset_index(drop=True)
-                    df_dia.insert(0, "Nº", range(1, len(df_dia) + 1))
+    total_concreto = pd.to_numeric(df_conc["volume"], errors="coerce").sum() if (not df_conc.empty and "volume" in df_conc.columns) else 0.0
+    m3.metric("Concreto Lançado", f"{total_concreto:.1f} m³")
 
-                    with st.expander(f"📅 {data_dia} ({len(df_dia)} registro(s))", expanded=False):
-                        chave_dia = f"{chave_unica}{str(data_dia).replace('/', '')}"
-                        df_editado = st.data_editor(
-                            df_dia,
-                            use_container_width=True,
-                            disabled=("Nº", "id"),
-                            hide_index=True,
-                            column_config={"id": None},
-                            key=chave_dia
-                        )
-                        if st.button(f"💾 Salvar alterações ({data_dia})", key=f"btn_{chave_dia}"):
-                            df_limpo = df_editado.fillna("")
-                            for _, row in df_limpo.iterrows():
-                                dados_linha = {k: v for k, v in row.items() if k not in ("Nº", "id")}
-                                supabase.table(nome_tabela).update(dados_linha).eq("id", int(row["id"])).execute()
-                            st.success(f"Alterações do dia {data_dia} salvas na nuvem!")
-                            st.rerun()
-            else:
-                df_atual = df_atual.reset_index(drop=True)
-                df_atual.insert(0, "Nº", range(1, len(df_atual) + 1))
-                df_editado = st.data_editor(
-                    df_atual,
-                    use_container_width=True,
-                    disabled=("Nº", "id"),
-                    hide_index=True,
-                    column_config={"id": None},
-                    key=chave_unica
-                )
-                if st.button(f"💾 Salvar alterações em {nome_tabela}", key=f"btn_{chave_unica}"):
-                    df_limpo = df_editado.fillna("")
-                    for _, row in df_limpo.iterrows():
-                        dados_linha = {k: v for k, v in row.items() if k not in ("Nº", "id")}
-                        supabase.table(nome_tabela).update(dados_linha).eq("id", int(row["id"])).execute()
-                    st.success("Alterações salvas na nuvem!")
-                    st.rerun()
-        else:
-            st.info("Nenhum registro cadastrado nesta aba ainda.")
-    with tab_v1:
-        exibir_tabela_editavel("rdo_diario", "edit_rdo")
-    with tab_v2:
-        exibir_tabela_editavel("alocacao_equipes", "edit_equipes")
-    with tab_v3:
-        df_c = carregar_dados("concretagem")
-        if not df_c.empty and "volume_m3" in df_c.columns:
-            st.metric("Volume Total Concretado (m³)", f"{pd.to_numeric(df_c['volume_m3'], errors='coerce').sum():.2f} m³")
-        exibir_tabela_editavel("concretagem", "edit_concreto")
-    with tab_v4:
-        exibir_tabela_editavel("issues", "edit_issues")
+    rncs_abertas = len(df_rnc[df_rnc["status"] != "Concluída / Validada"]) if (not df_rnc.empty and "status" in df_rnc.columns) else len(df_rnc)
+    m4.metric("RNCs Pendentes", rncs_abertas)
 
-    # --- BLOCO DE EXCLUSÃO ---
     st.divider()
-    st.subheader("Excluir Registro")
-    aba_escolhida = st.selectbox(
-        "Escolha a categoria:",
-        ("rdo_diario", "alocacao_equipes", "concretagem", "issues")
-    )
-    df_exclusao = carregar_dados(aba_escolhida)
-    if not df_exclusao.empty:
-        df_exclusao = df_exclusao.reset_index(drop=True)
-        mapa_ids = {}
-        opcoes = list()
-        for idx, row in df_exclusao.iterrows():
-            num_visual = idx + 1
-            valores = list(row.drop("id", errors="ignore").values)
-            it = iter(valores)
-            col1_txt = next(it, "")
-            col2_txt = next(it, "")
-            rotulo = f"Nº {num_visual} | {col1_txt} - {col2_txt}"
-            opcoes.append(rotulo)
-            mapa_ids[rotulo] = int(row["id"])
-
-        selecionado = st.selectbox("Selecione o registro para apagar:", opcoes)
-        if st.button("Excluir Registro Selecionado", type="primary"):
-            id_real = mapa_ids[selecionado]
-            supabase.table(aba_escolhida).delete().eq("id", id_real).execute()
-            st.success("Registro excluído da nuvem!")
-            st.rerun()
+    st.markdown("### 📅 Últimos RDOs Lançados")
+    if not df_rdo.empty:
+        st.dataframe(df_rdo.drop(columns=["id"], errors="ignore").tail(10), use_container_width=True)
     else:
-        st.info("Nenhum registro cadastrado nesta categoria.")
-
-    # --- BOTÃO PARA BAIXAR PLANILHA EXCEL COMPLETA ---
-    st.divider()
-    output_excel = io.BytesIO()
-    with pd.ExcelWriter(output_excel, engine="openpyxl") as writer:
-        tem_dados = False
-        tabelas = {
-            "RDO_Diario": "rdo_diario",
-            "Equipes": "alocacao_equipes",
-            "Concretagem": "concretagem",
-            "RNC_Qualidade": "issues"
-        }
-        for aba_excel, nome_tab in tabelas.items():
-            df_exp = carregar_dados(nome_tab)
-            if not df_exp.empty:
-                df_exp = df_exp.drop(columns="id", errors="ignore").reset_index(drop=True)
-                df_exp.insert(0, "Nº", range(1, len(df_exp) + 1))
-                df_exp.to_excel(writer, sheet_name=aba_excel, index=False)
-                tem_dados = True
-
-        if not tem_dados:
-            pd.DataFrame({"Aviso": ("Nenhum dado cadastrado ainda.",)}).to_excel(
-                writer, sheet_name="Sem_Dados", index=False
-            )
-
-    st.download_button(
-        label="📥 Baixar Planilha Excel Completa (.xlsx)",
-        data=output_excel.getvalue(),
-        file_name=f"RDO_Minerva_{datetime.today().strftime('%Y%m%d')}.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    )
+        st.info("Nenhum RDO cadastrado ainda.")
