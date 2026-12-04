@@ -256,28 +256,7 @@ def criar_pdf_rdo(df_dados, lista_fotos):
             os.unlink(tmp.name)
 
     return bytes(pdf.output())
-    # ==============================================
-# MENU LATERAL (SIDEBAR)
-# ==============================================
-with st.sidebar:
-    st.markdown("### Construtora Minerva")
-    st.caption("Obra: Jardins de Nazaré")
-    st.divider()
 
-    pagina = st.radio(
-        "Menu",
-        [
-            "📋 RDO / Clima",
-            "👷 Equipes / Apartamentos",
-            "🏗️ Concretagem",
-            "📌 RNC (Qualidade)",
-            "📊 Coordenador Geral"
-        ],
-        label_visibility="collapsed"
-    )
-
-    st.divider()
-    st.caption("Estagiária: Sara Elienai | Engenheiro: William Martins")
 # ==========================================
 # ABA 1: RDO DIÁRIO E CLIMA REAL + PDF/FOTOS
 # ==========================================
@@ -419,7 +398,7 @@ elif pagina == "👷 Equipes / Apartamentos":
     with c3:
         serv = st.selectbox("Serviço Executado", (
             "Alvenaria", "Monocapa", "Contrapiso", "Hidráulica", "Elétrica",
-            "Impermeabilização", "Gesso", "Drywall", "Carpintaria","Cremalheira", "Pintura", "Armador", "Administrativo","Outros"        ))
+            "Impermeabilização", "Gesso", "Drywall", "Carpintaria","Cremalheira", "Pintura", "Armador", "Administrativo","Outro"        ))
         status_serv = st.selectbox("Status", ("Iniciado", "Em Andamento", "Concluído"))
 
     if st.button("Registrar Alocação de Equipe"):
