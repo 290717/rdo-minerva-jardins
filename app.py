@@ -398,8 +398,7 @@ elif pagina == "👷 Equipes / Apartamentos":
     with c3:
         serv = st.selectbox("Serviço Executado", (
             "Alvenaria", "Monocapa", "Contrapiso", "Hidráulica", "Elétrica",
-            "Impermeabilização", "Gesso", "Drywall", "Carpintaria","Cremalheira", "Pintura", "Armador", "Administrativo","
-        ))
+            "Impermeabilização", "Gesso", "Drywall", "Carpintaria","Cremalheira", "Pintura", "Armador", "Administrativo","Outros"        ))
         status_serv = st.selectbox("Status", ("Iniciado", "Em Andamento", "Concluído"))
 
     if st.button("Registrar Alocação de Equipe"):
