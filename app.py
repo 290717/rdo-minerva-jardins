@@ -78,95 +78,184 @@ def atualizar_dados(dados_dict, nome_tabela, registro_id):
 
 
 def criar_pdf_rdo(df_dados, lista_fotos):
-    pdf = FPDF()
+    def txt(s):
+        return str(s).encode("latin-1", "replace").decode("latin-1")
+
+    pdf = FPDF(orientation="P", unit="mm", format="A4")
+    pdf.set_auto_page_break(auto=True, margin=12)
     pdf.add_page()
 
-    pdf.set_font("Arial", "B", 16)
-    pdf.cell(0, 10, "RELATORIO DIARIO DE OBRA (RDO) - MINERVA", ln=True, align="C")
-    pdf.set_font("Arial", "I", 11)
-    pdf.cell(0, 6, "Obra: Jardins de Nazare", ln=True, align="C")
-    pdf.ln(6)
+    # Cores do tema (Azul-marinho institucional)
+    AZUL_ESCURO = (27, 54, 93)
+    CINZA_CLARO = (244, 246, 249)
+    BORDA_CINZA = (205, 212, 220)
+    AMARELO_FUNDO = (255, 249, 230)
+    AMARELO_BORDA = (230, 194, 41)
 
-    nomes_bonitos = {
-        "data": "Data do Relatorio",
-        "clima_manha": "Clima (Manha)",
-        "clima_tarde": "Clima (Tarde)",
-        "condicao": "Condicao de Trabalho",
-        "horas_paradas": "Horas Paradas (Chuva)",
-        "terceiros": "Empresas / Visitas Presentes",
-        "obs_visitas": "Detalhes das Visitas",
-        "atividades": "Resumo das Atividades Executadas"
-    }
+    # --- CABEÇALHO INSTITUCIONAL ---
+    pdf.set_font("Arial", "B", 10)
+    pdf.set_text_color(*AZUL_ESCURO)
+    pdf.cell(0, 5, txt("CONSTRUTORA MINERVA - OBRA: JARDINS DE NAZARÉ"), ln=True)
 
-    if not df_dados.empty:
-        ultimo_rdo = df_dados.drop(columns="id", errors="ignore").iloc[-1]
+    pdf.set_font("Arial", "B", 15)
+    pdf.set_text_color(20, 20, 20)
+    pdf.cell(0, 8, txt("RELATÓRIO DIÁRIO DE OBRA (RDO)"), ln=True)
 
-        for coluna, valor in ultimo_rdo.items():
-            rotulo = nomes_bonitos.get(coluna, coluna.replace("_", " ").title())
-            valor_str = str(valor) if pd.notna(valor) and str(valor).strip() != "" else "Nao informado"
+    # Linha divisória azul
+    pdf.set_draw_color(*AZUL_ESCURO)
+    pdf.set_line_width(0.7)
+    pdf.line(10, pdf.get_y() + 1, 200, pdf.get_y() + 1)
+    pdf.ln(4)
 
-            if coluna == "horas_paradas":
-                valor_str = f"{valor_str}h"
-
-            pdf.set_font("Arial", "B", 11)
-            rotulo_limpo = f"{rotulo}: ".encode("latin-1", "replace").decode("latin-1")
-            pdf.write(7, rotulo_limpo)
-
-            pdf.set_font("Arial", "", 11)
-            valor_limpo = f"{valor_str}\n".encode("latin-1", "replace").decode("latin-1")
-            pdf.write(7, valor_limpo)
-            pdf.ln(2)
-    else:
+    if df_dados.empty:
         pdf.set_font("Arial", size=11)
-        pdf.cell(0, 10, "Nenhum dado de RDO registrado na planilha ainda.", ln=True)
+        pdf.cell(0, 10, txt("Nenhum dado de RDO registrado na planilha ainda."), ln=True)
+        return bytes(pdf.output())
 
+    ultimo_rdo = df_dados.drop(columns="id", errors="ignore").iloc[-1]
+
+    def pegar(campo, padrao="Não informado"):
+        val = ultimo_rdo.get(campo, "")
+        return str(val).strip() if pd.notna(val) and str(val).strip() != "" else padrao
+
+    data_rdo = pegar("data")
+    clima_m = pegar("clima_manha")
+    clima_t = pegar("clima_tarde")
+    condicao = pegar("condicao")
+    horas_p = pegar("horas_paradas", "0")
+    terceiros = pegar("terceiros")
+    obs_visitas = pegar("obs_visitas", "")
+    atividades = pegar("atividades")
+
+    # --- QUADRO DE DADOS GERAIS ---
+    pdf.set_fill_color(*CINZA_CLARO)
+    pdf.set_draw_color(*BORDA_CINZA)
+    pdf.set_line_width(0.2)
+
+    # Linha 1: Data e Clima
+    pdf.set_font("Arial", "B", 9)
+    pdf.set_text_color(*AZUL_ESCURO)
+    pdf.cell(65, 7, txt(f" Data: {data_rdo}"), border=1, fill=True)
+    pdf.cell(125, 7, txt(f" Clima: Manhã ({clima_m}) | Tarde ({clima_t})"), border=1, fill=True, ln=True)
+
+    # Linha 2: Condição e Horas Paradas
+    pdf.cell(125, 7, txt(f" Condição de Trabalho: {condicao}"), border=1, fill=True)
+    pdf.cell(65, 7, txt(f" Horas Paradas (Chuva): {horas_p}h"), border=1, fill=True, ln=True)
+
+    # Linha 3: Responsáveis Técnicos
+    pdf.cell(95, 7, txt(" Elaborado por: Sara Elienai (Estagiária)"), border=1, fill=True)
+    pdf.cell(95, 7, txt(" Engenheiro Responsável: William Martins"), border=1, fill=True, ln=True)
+    pdf.ln(4)
+
+    # --- SEÇÃO 1: EMPRESAS E VISITAS TÉCNICAS ---
+    pdf.set_fill_color(*AZUL_ESCURO)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Arial", "B", 10)
+    pdf.cell(0, 7, txt("  1. EMPRESAS PRESENTES E OCORRÊNCIAS DE CAMPO"), ln=True, fill=True)
+    pdf.ln(2)
+
+    pdf.set_text_color(30, 30, 30)
+    pdf.set_font("Arial", "B", 9.5)
+    pdf.write(6, txt("Empresas / Equipes no Canteiro: "))
+    pdf.set_font("Arial", "", 9.5)
+    pdf.multi_cell(0, 6, txt(terceiros))
+
+    if obs_visitas and obs_visitas.lower() != "não informado":
+        pdf.ln(1)
+        pdf.set_fill_color(*AMARELO_FUNDO)
+        pdf.set_draw_color(*AMARELO_BORDA)
+        pdf.set_font("Arial", "B", 9)
+        pdf.multi_cell(0, 6, txt(f" Observações / Visitas Técnicas: {obs_visitas}"), border=1, fill=True)
+    pdf.ln(3)
+
+    # --- SEÇÃO 2: ATIVIDADES EXECUTADAS ---
+    pdf.set_fill_color(*AZUL_ESCURO)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Arial", "B", 10)
+    pdf.cell(0, 7, txt("  2. ATIVIDADES EXECUTADAS"), ln=True, fill=True)
+    pdf.ln(2)
+
+    for linha in atividades.splitlines():
+        linha_limpa = linha.strip()
+        if not linha_limpa:
+            pdf.ln(1.5)
+            continue
+
+        # Destaca títulos numerados (ex: "1. INSTALAÇÕES...") em azul e negrito
+        if linha_limpa[0].isdigit() and "." in linha_limpa[:4]:
+            pdf.set_font("Arial", "B", 9.5)
+            pdf.set_text_color(*AZUL_ESCURO)
+            pdf.multi_cell(0, 5.5, txt(linha_limpa))
+        else:
+            pdf.set_font("Arial", "", 9)
+            pdf.set_text_color(35, 35, 35)
+            pdf.multi_cell(0, 5, txt(f"  {linha_limpa}"))
+
+    # --- QUADROS DE ASSINATURA LADO A LADO ---
+    if pdf.get_y() > 245:
+        pdf.add_page()
+    else:
+        pdf.ln(8)
+
+    y_assinatura = pdf.get_y()
+    pdf.set_draw_color(*BORDA_CINZA)
+    pdf.set_line_width(0.3)
+
+    # Caixa Esquerda (Sara)
+    pdf.rect(10, y_assinatura, 90, 22)
+    pdf.line(20, y_assinatura + 12, 90, y_assinatura + 12)
+    pdf.set_xy(10, y_assinatura + 13)
+    pdf.set_font("Arial", "B", 8.5)
+    pdf.set_text_color(20, 20, 20)
+    pdf.cell(90, 4, txt("Sara Elienai"), align="C", ln=True)
+    pdf.set_x(10)
+    pdf.set_font("Arial", "", 8)
+    pdf.set_text_color(90, 90, 90)
+    pdf.cell(90, 4, txt("Estagiária - Elaboração de Relatório"), align="C")
+
+    # Caixa Direita (William)
+    pdf.rect(110, y_assinatura, 90, 22)
+    pdf.line(120, y_assinatura + 12, 190, y_assinatura + 12)
+    pdf.set_xy(110, y_assinatura + 13)
+    pdf.set_font("Arial", "B", 8.5)
+    pdf.set_text_color(20, 20, 20)
+    pdf.cell(90, 4, txt("William Martins"), align="C", ln=True)
+    pdf.set_x(110)
+    pdf.set_font("Arial", "", 8)
+    pdf.set_text_color(90, 90, 90)
+    pdf.cell(90, 4, txt("Engenheiro Responsável"), align="C")
+
+    # --- SEÇÃO 3: REGISTRO FOTOGRÁFICO (2 FOTOS POR LINHA) ---
     if lista_fotos:
-        pdf.ln(5)
-        pdf.set_font("Arial", "B", 13)
-        pdf.cell(0, 10, "REGISTRO FOTOGRAFICO DE CAMPO:", ln=True)
-        pdf.ln(3)
+        pdf.add_page()
+        pdf.set_fill_color(*AZUL_ESCURO)
+        pdf.set_text_color(255, 255, 255)
+        pdf.set_font("Arial", "B", 10)
+        pdf.cell(0, 7, txt("  3. REGISTRO FOTOGRÁFICO DE CAMPO"), ln=True, fill=True)
+        pdf.ln(4)
 
-        for foto in lista_fotos:
+        x_pos = [10, 105]
+        y_atual = pdf.get_y()
+
+        for idx, foto in enumerate(lista_fotos):
             img = Image.open(foto)
             if img.mode in ("RGBA", "P"):
                 img = img.convert("RGB")
 
             with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as tmp:
                 img.save(tmp.name, format="JPEG")
-                if pdf.get_y() > 190:
-                    pdf.add_page()
-                pdf.image(tmp.name, x=15, w=120)
-                pdf.ln(5)
+                coluna = idx % 2
+
+                if coluna == 0 and idx > 0:
+                    y_atual += 72
+                    if y_atual > 215:
+                        pdf.add_page()
+                        y_atual = 15
+
+                pdf.image(tmp.name, x=x_pos[coluna], y=y_atual, w=92, h=65)
             os.unlink(tmp.name)
 
     return bytes(pdf.output())
-
-
-# --- BARRA LATERAL (MENU DE NAVEGAÇÃO) ---
-with st.sidebar:
-    st.image("predio Nazaré.jpg", use_container_width=True)
-    st.markdown("### Construtora Minerva")
-    st.caption("Obra: Jardins de Nazaré")
-    st.divider()
-
-    pagina = st.radio(
-        "Navegação",
-        (
-            "📋 RDO / Clima",
-            "👷 Equipes / Apartamentos",
-            "🚛 Concretagem",
-            "📌 RNC (Qualidade)",
-            "📊 Coordenador Geral"
-        ),
-        label_visibility="collapsed"
-    )
-
-    st.divider()
-    st.caption("Engenharia 4.0 - 👷🏽‍♀️ Sara Elienai")
-
-# --- CABEÇALHO PRINCIPAL ---
-st.title("🏗️ RDO Digital / Gestão de Campo")
-st.divider()
 
 # ==========================================
 # ABA 1: RDO DIÁRIO E CLIMA REAL + PDF/FOTOS
@@ -177,9 +266,9 @@ if pagina == "📋 RDO / Clima":
     with col1:
         data_rdo = st.date_input("Data", datetime.today())
     with col2:
-        clima_m = st.selectbox("Clima Manhã (Real)", ("Bom / Sol", "Nublado", "Chuva Fraca", "Chuva Forte"))
+        clima_m = st.selectbox("Clima Manhã (Real)", ("Sol", "Nublado", "Chuva Fraca", "Chuva Forte"))
     with col3:
-        clima_t = st.selectbox("Clima Tarde (Real)", ("Bom / Sol", "Nublado", "Chuva Fraca", "Chuva Forte"))
+        clima_t = st.selectbox("Clima Tarde (Real)", ("Sol", "Nublado", "Chuva Fraca", "Chuva Forte"))
 
     condicao = st.radio(
         "Condição de Trabalho no Canteiro",
@@ -198,6 +287,7 @@ if pagina == "📋 RDO / Clima":
         "Fiscalização / Prefeitura",
         "Equipe GWF",
         "Equipe FG",
+        "Infra de ar-condicionado",
         "Outros Fornecedores"
     ))
     obs_visitas = st.text_input("Detalhes das visitas (Ex: Técnico da Saint-Gobain validou fachada norte)")
@@ -297,18 +387,18 @@ elif pagina == "👷 Equipes / Apartamentos":
     c1, c2, c3 = st.columns(3)
     with c1:
         colab = st.text_input("Nome do Colaborador ou Líder de Equipe")
-        emp_colab = st.selectbox("Empresa", ("Construtora Minerva", "Cerqueira", "Saint-Gobain-Monocapa", "DWG Hidraulica", "FG Elétrica", "Outra"))
+        emp_colab = st.selectbox("Empresa", ("Construtora Minerva", "Cerqueira", "Saint-Gobain-Monocapa", "DWG Hidraulica", "FG Elétrica", "Infra de ar-condicionado","Outras"))
     with c2:
         pav = st.selectbox("Pavimento", (
             "Subsolo", "Térreo", "1º Pavimento", "2º Pavimento", "3º Pavimento",
             "4º Pavimento", "5º Pavimento", "6º Pavimento", "7º Pavimento",
-            "8º Pavimento", "9º Pavimento", "Cobertura", "Fachada", "Muro"
+            "8º Pavimento", "9º Pavimento", "Cobertura", "Fachada", "Muro", "Administrativo"
         ))
         apto = st.text_input("Apartamento ou Local (Ex: Apto 102, Hall)")
     with c3:
         serv = st.selectbox("Serviço Executado", (
             "Alvenaria", "Monocapa", "Contrapiso", "Hidráulica", "Elétrica",
-            "Impermeabilização", "Gesso", "Drywall", "Carpintaria","Cremalheira", "Pintura", "Armador"
+            "Impermeabilização", "Gesso", "Drywall", "Carpintaria","Cremalheira", "Pintura", "Armador", "Administrativo","
         ))
         status_serv = st.selectbox("Status", ("Iniciado", "Em Andamento", "Concluído"))
 
