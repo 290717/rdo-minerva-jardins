@@ -256,6 +256,28 @@ def criar_pdf_rdo(df_dados, lista_fotos):
             os.unlink(tmp.name)
 
     return bytes(pdf.output())
+    # ==============================================
+# MENU LATERAL (SIDEBAR)
+# ==============================================
+with st.sidebar:
+    st.markdown("### Construtora Minerva")
+    st.caption("Obra: Jardins de Nazaré")
+    st.divider()
+
+    pagina = st.radio(
+        "Menu",
+        [
+            "📋 RDO / Clima",
+            "👷 Equipes / Apartamentos",
+            "🏗️ Concretagem",
+            "📌 RNC (Qualidade)",
+            "📊 Coordenador Geral"
+        ],
+        label_visibility="collapsed"
+    )
+
+    st.divider()
+    st.caption("Engenheiro: William Martins | Estagiária: Sara Elienai")
 # ==========================================
 # ABA 1: RDO DIÁRIO E CLIMA REAL + PDF/FOTOS
 # ==========================================
