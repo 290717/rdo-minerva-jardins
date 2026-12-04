@@ -256,6 +256,7 @@ def criar_pdf_rdo(df_dados, lista_fotos):
             os.unlink(tmp.name)
 
     return bytes(pdf.output())
+
 # ==========================================
 # ABA 1: RDO DIÁRIO E CLIMA REAL + PDF/FOTOS
 # ==========================================
@@ -311,7 +312,7 @@ if pagina == "📋 RDO / Clima":
         rdo_existente = df_rdo_completo[df_rdo_completo["data"] == data_str]
 
     if not rdo_existente.empty:
-        st.warning(f"⚠️ Já existe um RDO salvo para o dia {data_str}.")
+        st.warning(f"⚠️ Já existe um RDO salvo para o dia *{data_str}*.")
         if st.button("🔄 Atualizar RDO Existente deste Dia", type="primary"):
             id_existente = int(rdo_existente.iloc[-1]["id"])
             if atualizar_dados(dados_para_salvar, "rdo_diario", id_existente):
