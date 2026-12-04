@@ -277,7 +277,7 @@ with st.sidebar:
     )
 
     st.divider()
-    st.caption("Engenheiro: William Martins | Estagiária: Sara Elienai")
+    st.caption("Estagiária: Sara Elienai | Engenheiro: William Martins")
 # ==========================================
 # ABA 1: RDO DIÁRIO E CLIMA REAL + PDF/FOTOS
 # ==========================================
