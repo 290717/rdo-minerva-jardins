@@ -290,14 +290,6 @@ if pagina == "📋 RDO / Clima":
             mime="application/pdf"
         )
 
-data_arquivo = data_limpa.strftime("%Y%m%d") if pd.notna(data_limpa) else str(data_escolhida).replace("/", "-")
-st.download_button(
-label="📥 Baixar Relatório RDO em PDF",
-data=pdf_pronto,
-file_name=f"RDO_Minerva_Jardins_{data_arquivo}.pdf",
-mime="application/pdf"
-)
-
 # ==========================================
 # ABA 2: ALOCAÇÃO DE EQUIPES POR APARTAMENTO
 # ==========================================
