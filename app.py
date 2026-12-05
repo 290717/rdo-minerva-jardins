@@ -383,18 +383,30 @@ elif pagina == "🚛 Concretagem":
 # ==========================================
 elif pagina == "📌 RNC (Qualidade)":
     st.subheader("Gestão da Qualidade - Registro de Não Conformidade (RNC)")
+
+    hoje_str = datetime.today().strftime("%d/%m/%Y")
+    df_rnc_total = carregar_dados("issues")
+
+    # Filtra apenas as RNCs registradas na data de hoje
+    if not df_rnc_total.empty and "data_abertura" in df_rnc_total.columns:
+        df_rnc_hoje = df_rnc_total[df_rnc_total["data_abertura"] == hoje_str]
+    else:
+        df_rnc_hoje = pd.DataFrame()
+
+    # Destaque com a quantidade de RNCs apenas do dia atual
+    st.metric(label=f"📌 RNCs Registradas Hoje ({hoje_str})", value=len(df_rnc_hoje))
+    st.divider()
+
     c1, c2 = st.columns(2)
     with c1:
         data_rnc = st.date_input("Data da Ocorrência", datetime.today())
         local_rnc = st.text_input("Local / Pavimento / Apartamento")
-        responsavel_rnc = st.selectbox("Empresa Responsável", (
-            "Equipe Própria Minerva", "Cerqueira (Empreiteira)", "Saint-Gobain (Monocapa)",
-            "DWG Hidráulica", "FG Elétrica", "Outros"
+        disciplina_rnc = st.selectbox("Disciplina / Empresa Responsável", (
+            "Alvenaria / Estrutura", "Poços Banheiros", "Hidráulica", "Elétrica",
+            "Fachada / Monocapa", "Acabamento / Revestimento", "Outros"
         ))
     with c2:
-        gravidade = st.selectbox("Gravidade", ("Baixa", "Média", "Alta / Crítica"))
-        status_rnc = st.selectbox("Status", ("Aberta", "Em Correção", "Concluída / Validada"))
-        prazo_rnc = st.date_input("Prazo para Correção", datetime.today())
+        status_rnc = st.selectbox("Status", ("Aberta", "Em Correção", "Concluída"))
 
     descricao_rnc = st.text_area("Descrição da Não Conformidade e Ação Corretiva")
 
@@ -403,52 +415,106 @@ elif pagina == "📌 RNC (Qualidade)":
             st.error("❌ Descreva a não conformidade antes de salvar.")
         else:
             ok = salvar_dados({
-                "data": data_rnc.strftime("%d/%m/%Y"),
+                "data_abertura": data_rnc.strftime("%d/%m/%Y"),
                 "local": local_rnc,
-                "responsavel": responsavel_rnc,
-                "gravidade": gravidade,
+                "disciplina": disciplina_rnc,
                 "status": status_rnc,
-                "prazo": prazo_rnc.strftime("%d/%m/%Y"),
                 "descricao": descricao_rnc
-            }, "rnc")
+            }, "issues")
             if ok:
                 st.success("✅ RNC registrada com sucesso!")
                 st.rerun()
 
     st.divider()
-    st.markdown("### 📋 Painel de RNCs")
-    df_rnc = carregar_dados("rnc")
-    if not df_rnc.empty:
-        st.dataframe(df_rnc.drop(columns=["id"], errors="ignore"), use_container_width=True)
+    st.markdown(f"### 📋 RNCs Lançadas Hoje ({hoje_str})")
+    if not df_rnc_hoje.empty:
+        st.dataframe(df_rnc_hoje.drop(columns=["id"], errors="ignore"), use_container_width=True)
     else:
-        st.info("Nenhuma RNC registrada até o momento.")
+        st.info("Nenhuma RNC registrada hoje. O histórico de dias anteriores está disponível na aba do Coordenador Geral.")
 
 # ==========================================
 # ABA 5: PAINEL DO COORDENADOR GERAL
 # ==========================================
 elif pagina == "📊 Coordenador Geral":
-    st.subheader("Indicadores Executivos da Obra - Jardins de Nazaré")
+    st.subheader("Painel Executivo - Coordenador Geral")
 
-    df_rdo = carregar_dados("rdo_diario")
-    df_eq = carregar_dados("equipes")
-    df_conc = carregar_dados("concretagem")
-    df_rnc = carregar_dados("rnc")
+    df_rdo_geral = carregar_dados("rdo_diario")
+    df_eq_geral = carregar_dados("alocacao_equipes")
+    df_conc_geral = carregar_dados("concretagem")
+    df_rnc_geral = carregar_dados("issues")
 
+    # Indicadores acumulados de toda a obra (todos os dias)
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("RDOs Registrados", len(df_rdo))
+    m1.metric("Total de RDOs", len(df_rdo_geral))
 
-    total_horas_chuva = pd.to_numeric(df_rdo["horas_paradas"], errors="coerce").sum() if (not df_rdo.empty and "horas_paradas" in df_rdo.columns) else 0.0
-    m2.metric("Horas Paradas (Chuva)", f"{total_horas_chuva:.1f}h")
+    total_chuva = pd.to_numeric(df_rdo_geral["horas_paradas"], errors="coerce").sum() if (not df_rdo_geral.empty and "horas_paradas" in df_rdo_geral.columns) else 0.0
+    m2.metric("Horas Paradas (Chuva)", f"{total_chuva:.1f}h")
 
-    total_concreto = pd.to_numeric(df_conc["volume"], errors="coerce").sum() if (not df_conc.empty and "volume" in df_conc.columns) else 0.0
-    m3.metric("Concreto Lançado", f"{total_concreto:.1f} m³")
+    total_conc = pd.to_numeric(df_conc_geral["volume"], errors="coerce").sum() if (not df_conc_geral.empty and "volume" in df_conc_geral.columns) else 0.0
+    m3.metric("Concreto Lançado", f"{total_conc:.1f} m³")
 
-    rncs_abertas = len(df_rnc[df_rnc["status"] != "Concluída / Validada"]) if (not df_rnc.empty and "status" in df_rnc.columns) else len(df_rnc)
-    m4.metric("RNCs Pendentes", rncs_abertas)
+    if not df_rnc_geral.empty and "status" in df_rnc_geral.columns:
+        rncs_pendentes = len(df_rnc_geral[df_rnc_geral["status"] != "Concluída"])
+    else:
+        rncs_pendentes = len(df_rnc_geral)
+    m4.metric("RNCs Pendentes (Geral)", rncs_pendentes)
 
     st.divider()
-    st.markdown("### 📅 Últimos RDOs Lançados")
-    if not df_rdo.empty:
-        st.dataframe(df_rdo.drop(columns=["id"], errors="ignore").tail(10), use_container_width=True)
+    st.info("Dados sincronizados na nuvem. Dê dois cliques em qualquer célula para editar e clique em Salvar.")
+
+    aba_rdo, aba_eq, aba_conc, aba_rnc = st.tabs([
+        "Histórico RDO", "Mapa de Equipes", "Concretagem", "Histórico de RNCs"
+    ])
+
+    tabelas_abas = [
+        (aba_rdo, "rdo_diario"),
+        (aba_eq, "alocacao_equipes"),
+        (aba_conc, "concretagem"),
+        (aba_rnc, "issues")
+    ]
+
+    for aba_atual, nome_tab in tabelas_abas:
+        with aba_atual:
+            df_tab = carregar_dados(nome_tab)
+            if not df_tab.empty:
+                df_exibir = df_tab.copy()
+                df_exibir.insert(0, "Nº", range(1, len(df_exibir) + 1))
+                df_editado = st.data_editor(
+                    df_exibir,
+                    column_config={"id": None},
+                    disabled=["Nº"],
+                    use_container_width=True,
+                    key=f"editor_{nome_tab}"
+                )
+                if st.button(f"💾 Salvar alterações em {nome_tab}", key=f"btn_save_{nome_tab}"):
+                    for _, linha in df_editado.iterrows():
+                        reg_id = int(linha["id"])
+                        dados_atualizados = linha.drop(labels=["Nº", "id"]).to_dict()
+                        atualizar_dados(dados_atualizados, nome_tab, reg_id)
+                    st.success(f"✅ Alterações salvas em {nome_tab}!")
+                    st.rerun()
+            else:
+                st.info(f"Nenhum registro encontrado em {nome_tab}.")
+
+    st.divider()
+    st.subheader("Excluir Registro")
+    cat_excluir = st.selectbox(
+        "Escolha a categoria:",
+        ("rdo_diario", "alocacao_equipes", "concretagem", "issues")
+    )
+    df_del = carregar_dados(cat_excluir)
+    if not df_del.empty:
+        opcoes_del = {}
+        for idx, row in df_del.reset_index(drop=True).iterrows():
+            col_data = row.get("data", row.get("data_abertura", ""))
+            col_info = row.get("clima_manha", row.get("colaborador", row.get("elemento", row.get("local", ""))))
+            rotulo = f"Nº {idx + 1} | {col_data} - {col_info}"
+            opcoes_del[rotulo] = int(row["id"])
+
+        escolha_del = st.selectbox("Selecione o registro para apagar:", list(opcoes_del.keys()))
+        if st.button("🗑️ Excluir Registro Selecionado", type="primary"):
+            if excluir_registro(cat_excluir, opcoes_del[escolha_del]):
+                st.success("✅ Registro excluído com sucesso!")
+                st.rerun()
     else:
-        st.info("Nenhum RDO cadastrado ainda.")
+        st.info("Nenhum registro disponível para exclusão nesta categoria.")
