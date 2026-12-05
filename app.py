@@ -443,7 +443,51 @@ elif pagina == "📊 Coordenador Geral":
     df_conc_geral = carregar_dados("concretagem")
     df_rnc_geral = carregar_dados("issues")
 
-    # Indicadores acumulados de toda a obra (todos os dias)
+    # 1. DESTAQUE DO DIA (DATA + TOTAL DE FUNCIONÁRIOS NO DIA)
+    hoje_str = datetime.today().strftime("%d/%m/%Y")
+    datas_eq = []
+    if not df_eq_geral.empty and "data" in df_eq_geral.columns:
+        datas_eq = [d for d in df_eq_geral["data"].dropna().unique() if str(d).strip() != ""]
+
+    if datas_eq:
+        datas_eq_ord = sorted(
+            datas_eq,
+            key=lambda d: pd.to_datetime(str(d).strip(), dayfirst=True, errors="coerce"),
+            reverse=True
+        )
+        data_painel = st.selectbox("📅 Selecione a Data para consultar o Efetivo:", datas_eq_ord)
+    else:
+        data_painel = hoje_str
+
+    # Calcula o total de funcionários na data selecionada
+    total_func_dia = 0
+    if not df_eq_geral.empty and "data" in df_eq_geral.columns:
+        df_eq_dia = df_eq_geral[df_eq_geral["data"] == data_painel]
+        if not df_eq_dia.empty:
+            if "quantidade" in df_eq_dia.columns:
+                total_func_dia = int(pd.to_numeric(df_eq_dia["quantidade"], errors="coerce").fillna(1).sum())
+            else:
+                total_func_dia = len(df_eq_dia)
+
+    c_top1, c_top2 = st.columns(2)
+    c_top1.metric("📅 Data de Referência", data_painel)
+    c_top2.metric("👷 Total de Funcionários no Dia", f"{total_func_dia} colaboradores")
+
+    st.divider()
+
+    # 2. INDICADORES ACUMULADOS MENORES LOGO ABAIXO
+    st.markdown("""
+    <style>
+        div[data-testid="stMetricValue"] {
+            font-size: 1.45rem !important;
+        }
+        div[data-testid="stMetricLabel"] {
+            font-size: 0.85rem !important;
+        }
+    </style>
+    """, unsafe_allow_html=True)
+
+    st.caption("Resumo Acumulado da Obra")
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Total de RDOs", len(df_rdo_geral))
 
