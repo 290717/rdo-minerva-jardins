@@ -8,6 +8,23 @@ from PIL import Image
 import streamlit as st
 from supabase import create_client
 
+def comprimir_foto(arquivo_foto, largura_max=1024, qualidade=75):
+    """Redimensiona e comprime a imagem para ~150 KB mantendo nitidez para RDO."""
+    img = Image.open(arquivo_foto)
+
+    if img.mode in ("RGBA", "P", "LA"):
+        img = img.convert("RGB")
+
+    if img.width > largura_max:
+        proporcao = largura_max / float(img.width)
+        nova_altura = int(float(img.height) * proporcao)
+        img = img.resize((largura_max, nova_altura), Image.Resampling.LANCZOS)
+
+    buffer_comprimido = io.BytesIO()
+    img.save(buffer_comprimido, format="JPEG", optimize=True, quality=qualidade)
+    buffer_comprimido.seek(0)
+    return buffer_comprimido
+
 # Configuração visual da página
 st.set_page_config(page_title="RDO Digital - Minerva", layout="wide", page_icon="🏗️")
 
@@ -125,13 +142,10 @@ def criar_pdf_rdo(df_dados, lista_fotos):
         pdf.cell(0, 10, "REGISTRO FOTOGRAFICO DE CAMPO:", ln=True)
         pdf.ln(3)
 
-        for foto in lista_fotos:
-            img = Image.open(foto)
-            if img.mode in ("RGBA", "P"):
-                img = img.convert("RGB")
-
+      for foto in lista_fotos:
+            foto_otimizada = comprimir_foto(foto)
             with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as tmp:
-                img.save(tmp.name, format="JPEG")
+                tmp.write(foto_otimizada.getvalue())
                 if pdf.get_y() > 190:
                     pdf.add_page()
                 pdf.image(tmp.name, x=15, w=120)
