@@ -142,10 +142,15 @@ def criar_pdf_rdo(df_dados, lista_fotos):
         pdf.cell(0, 10, "REGISTRO FOTOGRAFICO DE CAMPO:", ln=True)
         pdf.ln(3)
 
-      for foto in lista_fotos:
-            foto_otimizada = comprimir_foto(foto)
+   for foto in lista_fotos:
+            img = Image.open(foto)
+            if img.mode in ("RGBA", "P", "LA"):
+                img = img.convert("RGB")
+            if img.width > 1024:
+                img = img.resize((1024, int(img.height * (1024 / img.width))))
+
             with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as tmp:
-                tmp.write(foto_otimizada.getvalue())
+                img.save(tmp.name, format="JPEG", optimize=True, quality=75)
                 if pdf.get_y() > 190:
                     pdf.add_page()
                 pdf.image(tmp.name, x=15, w=120)
