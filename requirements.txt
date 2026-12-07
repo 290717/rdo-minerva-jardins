@@ -1,6 +1,7 @@
-streamlit
-pandas
-openpyxl
-fpdf2
-pillow
-supabase
+streamlit>=1.50
+supabase>=2.10
+bcrypt>=4.2
+fpdf2>=2.8
+Pillow>=10.4
+pandas>=2.2
+numpy>=1.26
