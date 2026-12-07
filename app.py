@@ -626,6 +626,12 @@ class PDFRDO(FPDF):
             self.fonte = "Helvetica"
 
     # ------------------------------------------------------------ base
+    def normalize_text(self, text):
+        """Sem a fonte DejaVu, troca qualquer caractere fora do latin-1 em vez de dar erro."""
+        if not UNICODE and isinstance(text, str):
+            text = _t(text)
+        return super().normalize_text(text)
+
     def f(self, estilo: str = "", tamanho: float = 8.5, cor=TEXTO):
         self.set_font(self.fonte, estilo, tamanho)
         self.set_text_color(*cor)
@@ -1020,7 +1026,7 @@ class PDFRDO(FPDF):
                            y=y0 + 2 + (alt_caixa - 4 - h_img) / 2, w=w_img, h=h_img)
                 self.set_xy(x0 + 1, y0 + alt_caixa + 0.8)
                 self.f("", 7.4, TEXTO)
-                texto = f"**Foto {num:02d}**" + (f" — {_md(legenda)}" if legenda else "")
+                texto = _t(f"**Foto {num:02d}**" + (f" — {_md(legenda)}" if legenda else ""))
                 self.multi_cell(larg_col - 2, 3.6, texto, markdown=True, align="L")
             self.set_xy(self.l_margin, y0 + alt_caixa + 11)
 
