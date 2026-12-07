@@ -1529,14 +1529,81 @@ elif pagina == "Equipes / Apartamentos":
         aviso_escolher_obra()
 
     st.divider()
-    st.markdown("### 📋 Histórico de Equipes Alocadas")
+    st.markdown("### Equipes por data")
     df_equipes = carregar_dados("alocacao_equipes")
-    if not df_equipes.empty:
-        df_equipes["_d"] = df_equipes["data"].map(para_data)
-        df_equipes = df_equipes.sort_values("_d", ascending=False).drop(columns="_d")
-        st.dataframe(para_exibir(df_equipes), hide_index=True, width="stretch")
-    else:
+    if df_equipes.empty or "data" not in df_equipes.columns:
         st.info("Nenhum registro de equipe encontrado.")
+    else:
+        datas_eq = ordenar_datas(df_equipes["data"].dropna())
+        hoje_txt = hoje_str()
+        if hoje_txt not in datas_eq:
+            datas_eq = [hoje_txt] + datas_eq
+        data_ver = st.selectbox("Data", datas_eq, key="eq_data_ver")
+        dia = df_equipes[df_equipes["data"] == data_ver].reset_index(drop=True)
+
+        if dia.empty:
+            st.info(f"Nenhuma equipe lançada em {data_ver}.")
+        else:
+            total_dia = sum(pessoas(q) for q in dia.get("quantidade", []))
+            st.caption(f"{len(dia)} lançamento(s) · {total_dia} colaborador(es) em {data_ver}. "
+                       "Dê dois cliques numa célula para editar e clique em Salvar alterações."
+                       + (" Marque **Excluir** para apagar uma linha." if COORD else ""))
+
+            colunas = [c for c in ["id", "obra_id", "colaborador", "empresa", "vinculo", "funcao",
+                                   "pavimento", "unidade", "servico", "quantidade", "status"]
+                       if c in dia.columns]
+            base = dia[colunas].copy()
+            if "quantidade" in base.columns:
+                base["quantidade"] = base["quantidade"].map(pessoas)
+            if OBRA_ID is None:
+                base.insert(1, "Obra", base["obra_id"].map(nome_obra))
+            base = base.drop(columns=["obra_id"])
+            if COORD:
+                base["Excluir"] = False
+
+            editado = st.data_editor(
+                base, hide_index=True, width="stretch", num_rows="fixed", key=f"eq_tab_{data_ver}",
+                disabled=[c for c in ("id", "Obra") if c in base.columns],
+                column_config={
+                    "id": None,
+                    "colaborador": st.column_config.TextColumn("Colaborador / líder"),
+                    "empresa": st.column_config.TextColumn("Empresa"),
+                    "vinculo": st.column_config.SelectboxColumn("Vínculo", options=VINCULOS),
+                    "funcao": st.column_config.TextColumn("Função"),
+                    "pavimento": st.column_config.SelectboxColumn("Pavimento", options=list(PAVIMENTOS)),
+                    "unidade": st.column_config.TextColumn("Apto / setor"),
+                    "servico": st.column_config.TextColumn("Serviço"),
+                    "quantidade": st.column_config.NumberColumn("Qtd.", min_value=1, max_value=50, step=1),
+                    "status": st.column_config.SelectboxColumn("Status", options=list(STATUS_SERVICO)),
+                    "Excluir": st.column_config.CheckboxColumn("Excluir", default=False),
+                })
+
+            apagar = list(editado.loc[editado["Excluir"], "id"]) if COORD else []
+            confirma = True
+            if apagar:
+                confirma = st.checkbox(f"Confirmo a exclusão de {len(apagar)} lançamento(s).",
+                                       key=f"eq_conf_{data_ver}")
+            if st.button("Salvar alterações", type="primary", key=f"eq_salvar_{data_ver}"):
+                if apagar and not confirma:
+                    st.error("Marque a confirmação para excluir as linhas selecionadas.")
+                    st.stop()
+                editaveis = [c for c in base.columns if c not in ("id", "Obra", "Excluir")]
+                alterados = 0
+                for i in base.index:
+                    reg_id = int(base.at[i, "id"])
+                    if reg_id in apagar:
+                        continue
+                    mudou = {c: limpo(editado.at[i, c]) for c in editaveis
+                             if limpo(editado.at[i, c]) != limpo(base.at[i, c])}
+                    if mudou and atualizar_dados(mudou, "alocacao_equipes", reg_id):
+                        alterados += 1
+                excluidos = sum(1 for reg_id in apagar if excluir_registro("alocacao_equipes", int(reg_id)))
+                if alterados or excluidos:
+                    st.success(f"{alterados} alterado(s), {excluidos} excluído(s).")
+                    time.sleep(0.6)
+                    st.rerun()
+                else:
+                    st.info("Nenhuma alteração encontrada.")
 
 # ==========================================
 # ABA 3: CONTROLE DE CONCRETAGEM
