@@ -55,7 +55,7 @@ EMPRESAS_PADRAO = ["Construtora Minerva", "Cerqueira", "Saint-Gobain-Monocapa",
 TERCEIROS_PADRAO = ["Equipe Própria Minerva", "Cerqueira (Empreiteira)", "Saint-Gobain (Monocapa)",
                     "Fiscalização / Prefeitura", "Equipe GWF", "Equipe FG",
                     "Infra de ar-condicionado", "Outros Fornecedores"]
-FUNCOES = ["Pedreiro", "Servente", "Carpinteiro", "Armador", "Eletricista", "Encanador",
+FUNCOES = ["Engenheiro Civil", "Estagiário(a)", "Administrativo", "Pedreiro", "Servente", "Carpinteiro", "Armador", "Eletricista", "Encanador",
            "Pintor", "Gesseiro", "Drywall", "Azulejista", "Mestre de obras", "Encarregado",
            "Operador de máquina", "Técnico de segurança", "Almoxarife"]
 PAVIMENTOS = ("Subsolo", "Térreo", "1º Pavimento", "2º Pavimento", "3º Pavimento",
