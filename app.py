@@ -60,7 +60,8 @@ FUNCOES = (["Engenheiro Civil", "Estagiário(a)", "Administrativo", "Mestre de o
                      "Técnico de segurança", "Almoxarife", "Bloqueiro", "Ajudante"]))
 PAVIMENTOS = ("Subsolo", "Térreo", "1º Pavimento", "2º Pavimento", "3º Pavimento",
               "4º Pavimento", "5º Pavimento", "6º Pavimento", "7º Pavimento",
-              "8º Pavimento", "9º Pavimento", "Cobertura", "Fachada", "Área Comum")
+              "8º Pavimento", "9º Pavimento", "Cobertura", "Fachada", "Área Comum",
+              "Canteiro (geral)", "Escritório da Obra")
 FCKS = ("25 MPa", "30 MPa", "35 MPa", "40 MPa", "45 MPa")
 DISCIPLINAS = ("Alvenaria / Estrutura", "Poços Banheiros", "Hidráulica", "Elétrica",
                "Fachada / Monocapa", "Acabamento / Revestimento", "Outros")
