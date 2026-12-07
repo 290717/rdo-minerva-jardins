@@ -37,7 +37,8 @@ from supabase import create_client
 # ---------------------------------------------------------------------
 # CONFIGURAÇÕES
 # ---------------------------------------------------------------------
-MARCA_PADRAO = "RDO DIGITAL"                 # nome do produto (troque em Secrets: MARCA = "...")
+MARCA_PADRAO = "MESTRA ZERO"                 # nome do produto (troque em Secrets: MARCA = "...")
+SLOGAN_PADRAO = "Do marco zero à entrega"     # troque em Secrets: SLOGAN = "..."
 TZ = ZoneInfo("America/Sao_Paulo")          # o servidor do Streamlit roda em UTC
 BUCKET = "fotos-rdo"
 FOTO_LARGURA_MAX = 1024
@@ -50,11 +51,8 @@ TODAS = "__TODAS__"
 CLIMAS = ("Sol", "Nublado", "Chuva Fraca", "Chuva Forte")
 CONDICOES = ("Praticável", "Parcialmente Impraticável", "Totalmente Impraticável")
 VINCULOS = ["ADM", "Empreiteira", "Diária"]
-EMPRESAS_PADRAO = ["Construtora Minerva", "Cerqueira", "Saint-Gobain-Monocapa",
-                   "DWG Hidraulica", "FG Elétrica"]
-TERCEIROS_PADRAO = ["Equipe Própria Minerva", "Cerqueira (Empreiteira)", "Saint-Gobain (Monocapa)",
-                    "Fiscalização / Prefeitura", "Equipe GWF", "Equipe FG",
-                    "Infra de ar-condicionado", "Outros Fornecedores"]
+VISITAS_PADRAO = ["Fiscalização / Prefeitura", "Cliente / Proprietário", "Projetista",
+                  "Concessionária (energia / água)", "Outros Fornecedores"]
 FUNCOES = ["Engenheiro Civil", "Estagiário(a)", "Administrativo", "Pedreiro", "Servente", "Carpinteiro", "Armador", "Eletricista", "Encanador",
            "Pintor", "Gesseiro", "Drywall", "Azulejista", "Mestre de obras", "Encarregado",
            "Operador de máquina", "Técnico de segurança", "Almoxarife"]
@@ -131,7 +129,9 @@ st.markdown("""
     .login-cliente{font-size:.72rem;color:#606870;text-transform:uppercase;letter-spacing:.08em;margin-bottom:2px}
     .login-txt h3{margin:0 0 4px;padding:0;font-size:1.05rem;color:#1B365D;font-weight:700}
     .login-txt p{font-size:.85rem;color:#606870;margin:0 0 10px}
-    .login-rodape{text-align:center;font-size:.75rem;color:#8A949C;margin-top:8px}
+    .login-rodape{text-align:center;font-size:.75rem;color:#8A949C;margin-top:8px;line-height:1.6}
+    .assinatura{font-size:.7rem;color:#A0A8B0;letter-spacing:.04em}
+    .assinatura.sb{display:block;text-align:center;margin-top:10px}
     .sb-obra{border-left:3px solid #1B365D;padding:2px 0 2px 10px;margin:6px 0 4px;line-height:1.3}
     .sb-obra span{display:block;font-size:.72rem;color:#606870;text-transform:uppercase;letter-spacing:.06em}
     .sb-obra b{font-size:1rem;color:#1B365D}
@@ -163,6 +163,7 @@ def init_connection():
 supabase = init_connection()
 MARCA = str(st.secrets.get("MARCA", MARCA_PADRAO)).upper()
 CLIENTE = str(st.secrets.get("CLIENTE", ""))         # ex.: CLIENTE = "Construtora Minerva"
+SLOGAN = str(st.secrets.get("SLOGAN", SLOGAN_PADRAO))
 
 
 def storage():
@@ -262,6 +263,29 @@ def obra_por_id(obra_id) -> dict:
     return next((o for o in carregar_obras(False) if o["id"] == obra_id), {})
 
 
+def texto_para_lista(texto) -> list[str]:
+    """'Cerqueira\nDWG, FG' -> ['Cerqueira', 'DWG', 'FG'] (uma por linha ou separadas por vírgula)."""
+    itens = re.split(r"[\n,;]+", str(texto or ""))
+    return [i.strip() for i in itens if i.strip()]
+
+
+def unicos(valores) -> list[str]:
+    """Remove vazios e repetidos (sem diferenciar maiúsculas), mantendo a ordem."""
+    vistos, saida = set(), []
+    for v in valores:
+        v = str(v or "").strip()
+        if v and v.lower() not in vistos and v.lower() not in ("none", "nan", "-"):
+            vistos.add(v.lower())
+            saida.append(v)
+    return saida
+
+
+def empresas_da_obra(obra: dict, lancadas=()) -> list[str]:
+    """Construtora da obra + empresas cadastradas pelo coordenador + as já lançadas na obra."""
+    return unicos([obra.get("construtora")] + texto_para_lista(obra.get("empresas_parceiras"))
+                  + sorted(lancadas, key=lambda x: str(x).lower()))
+
+
 def nome_obra(obra_id) -> str:
     return obra_por_id(obra_id).get("nome_obra", "—")
 
@@ -321,9 +345,9 @@ def erro_senha(senha: str) -> str | None:
 def tela_login():
     _, meio, _ = st.columns([1, 1.15, 1])
     with meio:
-        cliente = (f'<div class="login-cliente">{html.escape(CLIENTE)}</div>' if CLIENTE else "")
+        cliente = ""
         st.markdown(
-            f'<div class="login-top"><div class="marca">{html.escape(MARCA)}</div>'
+            f'<div class="login-top"><div class="marca">{html.escape((CLIENTE or MARCA).upper())}</div>'
             f'<div class="sub">Relatório Diário de Obra · Gestão de Campo</div></div>'
             # só na tela de login: o formulário vira o corpo do mesmo cartão
             '<style>[data-testid="stForm"]{border:1px solid #D5DDE7;border-top:0;'
@@ -340,7 +364,9 @@ def tela_login():
             email = st.text_input("E-mail").strip().lower()
             senha = st.text_input("Senha", type="password")
             entrar = st.form_submit_button("Entrar", type="primary", width="stretch")
-        st.markdown('<p class="login-rodape">Acesso restrito a colaboradores autorizados.</p>',
+        st.markdown('<p class="login-rodape">Acesso restrito a colaboradores autorizados.<br>'
+                    f'<span class="assinatura">Plataforma {html.escape(MARCA.title())} · '
+                    f'{html.escape(SLOGAN)}</span></p>',
                     unsafe_allow_html=True)
 
     if not entrar:
@@ -1099,7 +1125,7 @@ def criar_pdf_rdo(obra_id: str, data_txt: str, pdf: PDFRDO | None = None, modelo
     externo = pdf is not None
     pdf = pdf or PDFRDO(modelo)
     pdf.rodape = (f'{obra.get("nome_obra", "")} · RDO {data_txt} · emitido em '
-                  f'{agora():%d/%m/%Y %H:%M} por {usuario()["nome"]}')
+                  f'{agora():%d/%m/%Y %H:%M} por {usuario()["nome"]} · gerado com {MARCA.title()}')
     pdf.add_page()
     if pdf.modelo == "lista":
         pdf.cabecalho_lista(obra, rdo, d)
@@ -1286,14 +1312,16 @@ with st.sidebar:
     if st.button("Sair", width="stretch"):
         st.session_state.clear()
         st.rerun()
+    st.markdown(f'<p class="assinatura sb">Plataforma {html.escape(MARCA.title())}</p>',
+                unsafe_allow_html=True)
 
 # --- CABEÇALHO PRINCIPAL ---
 if OBRA:
-    _dir = (f'<span>{html.escape(OBRA.get("construtora") or "")}</span>'
-            f'<b>{html.escape(OBRA.get("nome_obra") or "")}</b>')
+    _dir = f'<span>Obra</span><b>{html.escape(OBRA.get("nome_obra") or "")}</b>'
 else:
     _dir = f'<span>Visão consolidada</span><b>Todas as obras ativas</b>'
-st.markdown(f'''<div class="app-top"><div><div class="marca">{html.escape(MARCA)}</div>
+_marca_topo = (OBRA.get("construtora") if OBRA else "") or CLIENTE or MARCA
+st.markdown(f'''<div class="app-top"><div><div class="marca">{html.escape(_marca_topo.upper())}</div>
 <div class="sub">Relatório Diário de Obra · Gestão de Campo</div></div>
 <div class="obra">{_dir}</div></div>'''.replace("\n", ""), unsafe_allow_html=True)
 
@@ -1343,7 +1371,7 @@ if pagina == "RDO / Clima":
 
     ja_marcados = [x.strip() for x in str(valor("terceiros", "")).split(",") if x.strip()]
     empresas = st.multiselect("Empresas / Visitas Técnicas Presentes",
-                              list(dict.fromkeys(TERCEIROS_PADRAO + ja_marcados)),
+                              unicos(empresas_da_obra(OBRA) + VISITAS_PADRAO + ja_marcados),
                               default=ja_marcados, accept_new_options=True, key=f"tc{k}")
     obs_visitas = st.text_input("Detalhes das visitas (Ex: Técnico da Saint-Gobain validou fachada norte)",
                                 valor("obs_visitas", ""), key=f"ov{k}")
@@ -1497,18 +1525,21 @@ elif pagina == "Equipes / Apartamentos":
 
     if OBRA_ID:
         df_hist = carregar_dados("alocacao_equipes")
-        usadas = sorted(set(df_hist["empresa"].dropna())) if "empresa" in df_hist.columns else []
+        usadas = list(df_hist["empresa"].dropna()) if "empresa" in df_hist.columns else []
         c1, c2, c3 = st.columns(3)
         with c1:
             data_eq = st.date_input("Data da Alocação", hoje(), max_value=hoje(), format="DD/MM/YYYY")
             colab = st.text_input("Nome do Colaborador ou Líder de Equipe")
-            emp_colab = st.selectbox("Empresa", list(dict.fromkeys(EMPRESAS_PADRAO + usadas)),
+            emp_colab = st.selectbox("Empresa", empresas_da_obra(OBRA, usadas), index=None,
+                                     placeholder="Escolha ou digite o nome da empresa",
                                      accept_new_options=True)
             vinculo = st.selectbox("Vínculo / Regime", VINCULOS)
         with c2:
             pav = st.selectbox("Pavimento", PAVIMENTOS)
             unidade = st.text_input("Apartamento / Setor (Ex: Apto 101, Hall, Fachada Norte)")
-            funcao = st.selectbox("Função", FUNCOES, accept_new_options=True)
+            funcao = st.selectbox(
+                "Função", unicos(FUNCOES + (list(df_hist["funcao"].dropna()) if "funcao" in df_hist.columns else [])),
+                accept_new_options=True)
         with c3:
             servico_eq = st.text_input("Serviço Executado (Ex: Alvenaria, Reboco, Elétrica)")
             qtd_pessoas = st.number_input("Quantidade de Profissionais na Equipe",
@@ -1518,6 +1549,8 @@ elif pagina == "Equipes / Apartamentos":
         if st.button("Salvar Alocação de Equipe", type="primary"):
             if not colab.strip():
                 st.error("❌ Informe o nome do colaborador ou líder da equipe.")
+            elif not (emp_colab or "").strip():
+                st.error("❌ Escolha ou digite a empresa.")
             elif salvar_dados({
                 "data": fmt(data_eq), "colaborador": colab, "empresa": emp_colab,
                 "vinculo": vinculo, "funcao": funcao, "pavimento": pav, "unidade": unidade,
@@ -1895,6 +1928,8 @@ elif pagina == "Administração":
             c4, c5 = st.columns(2)
             capa = c4.file_uploader("Foto de capa (opcional)", type=["jpg", "jpeg", "png"])
             capa_url = c5.text_input("…ou URL / arquivo da foto de capa")
+            empresas_txt = st.text_area("Empresas que atuam nesta obra (uma por linha)", height=100,
+                                        placeholder="Ex.:\nCerqueira\nDWG Hidráulica\nFG Elétrica")
             if st.form_submit_button("Cadastrar obra", type="primary"):
                 if not (nome and construtora and eng):
                     st.error("Preencha nome, construtora e engenheiro responsável.")
@@ -1905,6 +1940,10 @@ elif pagina == "Administração":
                             "engenheiro_responsavel": eng.strip(),
                             "foto_capa_url": capa_url.strip() or None, "ativa": True,
                         }).execute().data[0]
+                        if texto_para_lista(empresas_txt):
+                            supabase.table("obras").update(
+                                {"empresas_parceiras": "\n".join(unicos(texto_para_lista(empresas_txt)))}
+                            ).eq("id", nova_obra["id"]).execute()
                         if capa:
                             supabase.table("obras").update(
                                 {"foto_capa_url": enviar_capa(nova_obra["id"], capa)}
@@ -1931,6 +1970,26 @@ elif pagina == "Administração":
                 carregar_obras.clear()
                 st.success("✅ Obras atualizadas.")
                 st.rerun()
+
+            with st.expander("Empresas de cada obra", expanded=True):
+                st.caption("Essas empresas aparecem para escolha em Equipes e em Empresas / Visitas do RDO. "
+                           "Uma por linha. O estagiário ainda pode digitar uma empresa nova na hora.")
+                o_emp = st.selectbox("Obra", [o["id"] for o in obras_todas], format_func=nome_obra,
+                                     key="emp_obra")
+                atual_emp = "\n".join(texto_para_lista(obra_por_id(o_emp).get("empresas_parceiras")))
+                novo_emp = st.text_area("Empresas que atuam nesta obra", atual_emp, height=160,
+                                        key=f"emp_txt_{o_emp}")
+                if st.button("Salvar empresas", key="emp_salvar"):
+                    try:
+                        supabase.table("obras").update(
+                            {"empresas_parceiras": "\n".join(unicos(texto_para_lista(novo_emp))) or None}
+                        ).eq("id", o_emp).execute()
+                        carregar_obras.clear()
+                        st.success("Empresas atualizadas.")
+                        st.rerun()
+                    except Exception as e:
+                        st.error("Não foi possível salvar. Rode no Supabase a linha de SQL "
+                                 f"que cria a coluna empresas_parceiras. Detalhe: {e}")
 
             with st.expander("🖼️ Trocar foto de capa"):
                 o_id = st.selectbox("Obra", [o["id"] for o in obras_todas], format_func=nome_obra,
