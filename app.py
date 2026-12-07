@@ -50,13 +50,14 @@ TODAS = "__TODAS__"
 
 CLIMAS = ("Sol", "Nublado", "Chuva Fraca", "Chuva Forte")
 CONDICOES = ("Praticável", "Parcialmente Impraticável", "Totalmente Impraticável")
-VINCULOS = ["ADM", "Empreiteira", "Diária"]
+VINCULOS = ["ADM", "Empreiteira", "Diária", "Outros"]
 VISITAS_PADRAO = ["Fiscalização / Prefeitura", "Cliente / Proprietário", "Projetista",
                   "Concessionária (energia / água)", "Outros Fornecedores"]
-FUNCOES = ["Engenheiro Civil", "Estagiário(a)", "Administrativo", "Pedreiro", "Servente", "Carpinteiro", "Armador", "Eletricista", "Encanador",
-           "Pintor", "Gesseiro", "Drywall", "Azulejista", "Mestre de obras", "Encarregado",
-           "Operador de máquina", "Operador de cremalheira", "Instalador de ar-condicionado",
-           "Impermeabilizador", "Técnico de segurança", "Almoxarife"]
+FUNCOES = (["Engenheiro Civil", "Estagiário(a)", "Administrativo", "Mestre de obras", "Encarregado"]
+           + sorted(["Pedreiro", "Servente", "Carpinteiro", "Armador", "Eletricista", "Encanador",
+                     "Pintor", "Gesseiro", "Drywall", "Azulejista", "Operador de máquina",
+                     "Operador de cremalheira", "Instalador de ar-condicionado", "Impermeabilizador",
+                     "Técnico de segurança", "Almoxarife", "Bloqueiro", "Ajudante"]))
 PAVIMENTOS = ("Subsolo", "Térreo", "1º Pavimento", "2º Pavimento", "3º Pavimento",
               "4º Pavimento", "5º Pavimento", "6º Pavimento", "7º Pavimento",
               "8º Pavimento", "9º Pavimento", "Cobertura", "Fachada", "Área Comum")

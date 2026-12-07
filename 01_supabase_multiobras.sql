@@ -1,14 +1,19 @@
 -- =====================================================================
---  RDO DIGITAL / GESTÃO DE CAMPO  ->  SaaS MULTIOBRAS  (v2)
+--  RDO DIGITAL / GESTÃO DE CAMPO  ->  SaaS MULTIOBRAS
+--  Script feito sobre o banco ATUAL da obra Jardins de Nazaré
+--  (datas em texto dd/mm/aaaa, RNC com data_abertura etc.)
+--
 --  Supabase > SQL Editor > New query > colar tudo > Run
 --
 --  • Idempotente: pode rodar mais de uma vez.
---  • Não apaga nem renomeia nenhuma coluna existente.
---  • Todos os registros que já existem são vinculados à obra
---    "Jardins de Nazaré".
---  • Compatível com o script anterior (v1), caso ele já tenha sido rodado.
+--  • Não apaga nem renomeia nenhuma coluna ou tabela.
+--  • Vincula TODOS os registros existentes à obra "Jardins de Nazaré".
+--  • Copia os registros da tabela "equipes" para "alocacao_equipes"
+--    (o app antigo gravava numa e o painel lia da outra).
 --
---  FAÇA UM BACKUP ANTES (Database > Backups, ou exporte as tabelas em CSV).
+--  ANTES: faça backup (Database > Backups, ou exporte cada tabela em CSV).
+--  DEPOIS: troque a chave nos Secrets do Streamlit pela service_role
+--          e publique o app.py novo (ver final deste arquivo).
 -- =====================================================================
 
 create extension if not exists pgcrypto with schema extensions;
@@ -26,48 +31,35 @@ alter table public.obras
     add column if not exists nome_obra               text,
     add column if not exists construtora             text,
     add column if not exists engenheiro_responsavel  text,
-    add column if not exists foto_capa_url           text,      -- URL http(s) ou caminho no Storage
+    add column if not exists foto_capa_url           text,   -- URL http, arquivo do repositório ou caminho no Storage
     add column if not exists ativa                   boolean not null default true,
     add column if not exists created_at              timestamptz not null default now();
 
--- compatibilidade com a v1 (colunas codigo/nome eram obrigatórias)
+-- compatibilidade com scripts anteriores (se tiverem sido rodados)
 do $$
 begin
     if exists (select 1 from information_schema.columns
-               where table_schema = 'public' and table_name = 'obras' and column_name = 'codigo') then
+               where table_schema='public' and table_name='obras' and column_name='codigo') then
         alter table public.obras alter column codigo drop not null;
     end if;
     if exists (select 1 from information_schema.columns
-               where table_schema = 'public' and table_name = 'obras' and column_name = 'nome') then
+               where table_schema='public' and table_name='obras' and column_name='nome') then
         alter table public.obras alter column nome drop not null;
-        update public.obras set nome_obra = coalesce(nome_obra, nome);
+        update public.obras set nome_obra = coalesce(nome_obra, nome) where nome_obra is null;
+        update public.obras set nome_obra = 'Jardins de Nazaré' where nome_obra = 'Obra Piloto';
     end if;
 end $$;
 
--- a obra que já usa o sistema hoje
-do $$
-begin
-    -- se a v1 criou a "Obra Piloto", ela vira Jardins de Nazaré
-    if exists (select 1 from information_schema.columns
-               where table_schema = 'public' and table_name = 'obras' and column_name = 'codigo') then
-        update public.obras
-           set nome_obra = 'Jardins de Nazaré'
-         where codigo = 'OBR-001'
-           and coalesce(nome_obra, '') in ('', 'Obra Piloto');
-    end if;
-
-    if not exists (select 1 from public.obras where nome_obra = 'Jardins de Nazaré') then
-        insert into public.obras (nome_obra, construtora, engenheiro_responsavel)
-        values ('Jardins de Nazaré', 'Sua Construtora', 'Eng. Responsável');
-    end if;
-end $$;
+insert into public.obras (nome_obra, construtora, engenheiro_responsavel, foto_capa_url, ativa)
+select 'Jardins de Nazaré', 'Construtora Minerva', 'A definir', 'predio Nazaré.jpg', true
+where not exists (select 1 from public.obras where nome_obra = 'Jardins de Nazaré');
 
 alter table public.obras alter column nome_obra set not null;
 create unique index if not exists obras_nome_obra_unico on public.obras (lower(nome_obra));
 
 
 -- =====================================================================
--- 2. USUÁRIOS (senha em hash bcrypt)
+-- 2. USUÁRIOS  (senha em hash bcrypt; login pelo e-mail)
 -- =====================================================================
 create table if not exists public.usuarios (
     id          uuid primary key default gen_random_uuid(),
@@ -83,12 +75,19 @@ alter table public.usuarios
     add column if not exists ativo         boolean not null default true,
     add column if not exists ultimo_login  timestamptz;
 
--- compatibilidade com a v1 (login era obrigatório)
 do $$
 begin
     if exists (select 1 from information_schema.columns
-               where table_schema = 'public' and table_name = 'usuarios' and column_name = 'login') then
+               where table_schema='public' and table_name='usuarios' and column_name='login') then
         alter table public.usuarios alter column login drop not null;
+    end if;
+    if not exists (select 1 from pg_constraint where conname = 'usuarios_perfil_valido') then
+        alter table public.usuarios add constraint usuarios_perfil_valido
+            check (perfil in ('estagiario', 'coordenador'));
+    end if;
+    if not exists (select 1 from pg_constraint where conname = 'usuarios_estagiario_com_obra') then
+        alter table public.usuarios add constraint usuarios_estagiario_com_obra
+            check (perfil = 'coordenador' or obra_id is not null);
     end if;
 end $$;
 
@@ -96,161 +95,147 @@ alter table public.usuarios alter column nome       set not null;
 alter table public.usuarios alter column senha_hash set not null;
 alter table public.usuarios alter column perfil     set not null;
 
-do $$
-begin
-    if not exists (select 1 from pg_constraint where conname = 'usuarios_perfil_valido') then
-        alter table public.usuarios
-            add constraint usuarios_perfil_valido
-            check (perfil in ('estagiario', 'coordenador'));
-    end if;
-    if not exists (select 1 from pg_constraint where conname = 'usuarios_estagiario_com_obra') then
-        alter table public.usuarios
-            add constraint usuarios_estagiario_com_obra
-            check (perfil = 'coordenador' or obra_id is not null);
-    end if;
-end $$;
-
--- e-mail é o login (único, sem diferenciar maiúsculas)
 create unique index if not exists usuarios_email_unico on public.usuarios (lower(email));
 create index if not exists usuarios_obra_idx on public.usuarios (obra_id);
 
 
 -- =====================================================================
--- 3. TABELAS OPERACIONAIS  (mantém as suas; só adiciona o que falta)
+-- 3. SUAS TABELAS — só ADICIONA o que falta (datas continuam texto dd/mm/aaaa)
 -- =====================================================================
 
--- 3.1 RDO DIÁRIO ------------------------------------------------------
+-- 3.1 RDO DIÁRIO  (já tem: data, clima_manha, clima_tarde, condicao,
+--                  horas_paradas, terceiros, obs_visitas, atividades)
 create table if not exists public.rdo_diario (
-    id          bigint generated always as identity primary key,
-    created_at  timestamptz not null default now()
+    id bigint generated by default as identity primary key
 );
 
 alter table public.rdo_diario
-    add column if not exists obra_id             uuid references public.obras(id) on delete restrict,
-    add column if not exists data                date,
+    add column if not exists data                text,
     add column if not exists clima_manha         text,
     add column if not exists clima_tarde         text,
-    add column if not exists condicao_trabalho   text,
-    add column if not exists atividades          text,       -- texto corrido (compatibilidade)
-    add column if not exists atividades_frentes  jsonb,      -- [{"frente": "...", "descricao": "..."}]
-    add column if not exists observacoes         text,
-    add column if not exists obs_efetivo         text,       -- NOVO
-    add column if not exists elaborado_por       text,       -- NOVO
-    add column if not exists usuario_id          uuid references public.usuarios(id) on delete set null,
-    add column if not exists enviado_em          timestamptz default now(),
-    add column if not exists created_at          timestamptz default now();
+    add column if not exists condicao            text,
+    add column if not exists horas_paradas       numeric,
+    add column if not exists terceiros           text,
+    add column if not exists obs_visitas         text,
+    add column if not exists atividades          text,
+    add column if not exists obra_id             uuid references public.obras(id) on delete restrict,
+    add column if not exists obs_efetivo         text,      -- NOVO
+    add column if not exists elaborado_por       text,      -- NOVO
+    add column if not exists atividades_frentes  jsonb,     -- NOVO: [{"frente": "...", "descricao": "..."}]
+    add column if not exists enviado_em          timestamptz,
+    add column if not exists usuario_id          uuid references public.usuarios(id) on delete set null;
 
--- 3.2 ALOCAÇÃO DE EQUIPES ---------------------------------------------
+-- 3.2 ALOCAÇÃO DE EQUIPES
 create table if not exists public.alocacao_equipes (
-    id          bigint generated always as identity primary key,
-    created_at  timestamptz not null default now()
+    id bigint generated by default as identity primary key
 );
 
 alter table public.alocacao_equipes
-    add column if not exists obra_id     uuid references public.obras(id) on delete restrict,
-    add column if not exists data        date,
-    add column if not exists empresa     text,
-    add column if not exists vinculo     text,               -- NOVO: ADM | Empreiteira | Diária
-    add column if not exists funcao      text,
-    add column if not exists frente      text,
-    add column if not exists quantidade  integer,
-    add column if not exists usuario_id  uuid references public.usuarios(id) on delete set null,
-    add column if not exists created_at  timestamptz default now();
+    add column if not exists data         text,
+    add column if not exists colaborador  text,
+    add column if not exists empresa      text,
+    add column if not exists pavimento    text,
+    add column if not exists unidade      text,
+    add column if not exists servico      text,
+    add column if not exists quantidade   integer,
+    add column if not exists obra_id      uuid references public.obras(id) on delete restrict,
+    add column if not exists vinculo      text,              -- NOVO: ADM | Empreiteira | Diária
+    add column if not exists funcao       text,              -- NOVO: Pedreiro, Carpinteiro...
+    add column if not exists usuario_id   uuid references public.usuarios(id) on delete set null,
+    add column if not exists origem_equipes_id bigint;       -- controle da cópia abaixo
 
 do $$
 begin
     if not exists (select 1 from pg_constraint where conname = 'alocacao_vinculo_valido') then
-        -- NOT VALID: vale para os novos lançamentos, não trava os antigos
-        alter table public.alocacao_equipes
-            add constraint alocacao_vinculo_valido
+        alter table public.alocacao_equipes add constraint alocacao_vinculo_valido
             check (vinculo is null or vinculo in ('ADM', 'Empreiteira', 'Diária')) not valid;
     end if;
 end $$;
 
--- 3.3 CONCRETAGEM -----------------------------------------------------
+-- 3.2.1 copia o que o app antigo gravou na tabela "equipes" (sem duplicar)
+do $$
+begin
+    if exists (select 1 from information_schema.tables
+               where table_schema='public' and table_name='equipes') then
+        execute $q$
+            insert into public.alocacao_equipes
+                   (data, colaborador, empresa, pavimento, unidade, servico, quantidade,
+                    origem_equipes_id)
+            select e.data, e.colaborador, e.empresa, e.pavimento, e.unidade, e.servico,
+                   e.quantidade, e.id
+              from public.equipes e
+             where not exists (select 1 from public.alocacao_equipes a
+                                where a.origem_equipes_id = e.id)
+        $q$;
+        raise notice 'Registros da tabela "equipes" copiados para "alocacao_equipes". '
+                     'A tabela "equipes" foi mantida intacta.';
+    end if;
+exception when others then
+    raise notice 'Não foi possível copiar a tabela "equipes" (%). O restante do script segue normalmente.',
+                 sqlerrm;
+end $$;
+
+-- 3.3 CONCRETAGEM (já tem: data, elemento, concreteira, fck, volume, slump, observacoes)
 create table if not exists public.concretagem (
-    id          bigint generated always as identity primary key,
-    created_at  timestamptz not null default now()
+    id bigint generated by default as identity primary key
 );
 
 alter table public.concretagem
-    add column if not exists obra_id       uuid references public.obras(id) on delete restrict,
-    add column if not exists data          date,
-    add column if not exists elemento      text,
-    add column if not exists fck_mpa       numeric(5,1),
-    add column if not exists volume_m3     numeric(10,2),
-    add column if not exists fornecedor    text,
-    add column if not exists nota_fiscal   text,
-    add column if not exists slump_cm      numeric(5,1),
-    add column if not exists cps_moldados  integer,
-    add column if not exists observacoes   text,
-    add column if not exists usuario_id    uuid references public.usuarios(id) on delete set null,
-    add column if not exists created_at    timestamptz default now();
+    add column if not exists data         text,
+    add column if not exists elemento     text,
+    add column if not exists concreteira  text,
+    add column if not exists fck          text,
+    add column if not exists volume       numeric,
+    add column if not exists slump        text,
+    add column if not exists observacoes  text,
+    add column if not exists obra_id      uuid references public.obras(id) on delete restrict,
+    add column if not exists usuario_id   uuid references public.usuarios(id) on delete set null;
 
--- 3.4 ISSUES / RNCs ---------------------------------------------------
+-- 3.4 ISSUES / RNC (já tem: data_abertura, local, disciplina, status, descricao)
 create table if not exists public.issues (
-    id          bigint generated always as identity primary key,
-    created_at  timestamptz not null default now()
+    id bigint generated by default as identity primary key
 );
 
 alter table public.issues
-    add column if not exists obra_id       uuid references public.obras(id) on delete restrict,
-    add column if not exists data          date,
-    add column if not exists titulo        text,
-    add column if not exists descricao     text,
-    add column if not exists categoria     text,
-    add column if not exists prioridade    text default 'Média',
-    add column if not exists status        text default 'Aberta',
-    add column if not exists responsavel   text,
-    add column if not exists prazo         date,
-    add column if not exists resolvido_em  timestamptz,
-    add column if not exists usuario_id    uuid references public.usuarios(id) on delete set null,
-    add column if not exists created_at    timestamptz default now();
+    add column if not exists data_abertura  text,
+    add column if not exists local          text,
+    add column if not exists disciplina     text,
+    add column if not exists status         text,
+    add column if not exists descricao      text,
+    add column if not exists obra_id        uuid references public.obras(id) on delete restrict,
+    add column if not exists usuario_id     uuid references public.usuarios(id) on delete set null;
 
 
 -- =====================================================================
--- 4. VINCULA OS DADOS EXISTENTES À JARDINS DE NAZARÉ + obra_id OBRIGATÓRIO
+-- 4. TUDO QUE JÁ EXISTE -> JARDINS DE NAZARÉ, e obra_id passa a ser obrigatório
 -- =====================================================================
 do $$
 declare
     v_obra uuid;
     t      text;
+    col    text;
 begin
     select id into v_obra from public.obras where nome_obra = 'Jardins de Nazaré' limit 1;
 
     foreach t in array array['rdo_diario', 'alocacao_equipes', 'concretagem', 'issues'] loop
         execute format('update public.%I set obra_id = $1 where obra_id is null', t) using v_obra;
         execute format('alter table public.%I alter column obra_id set not null', t);
-        execute format('create index if not exists %I on public.%I (obra_id, data)',
-                       t || '_obra_data_idx', t);
+        col := case when t = 'issues' then 'data_abertura' else 'data' end;
+        execute format('create index if not exists %I on public.%I (obra_id, %I)',
+                       t || '_obra_data_idx', t, col);
     end loop;
-end $$;
-
--- um RDO por obra por dia (só cria se não houver duplicados antigos)
-do $$
-begin
-    if not exists (select 1 from pg_constraint where conname = 'rdo_diario_obra_data_unico') then
-        if exists (select 1 from public.rdo_diario
-                   group by obra_id, data having count(*) > 1) then
-            raise notice 'ATENÇÃO: existem RDOs duplicados na mesma data. '
-                         'A trava "1 RDO por dia" não foi criada; o app continua funcionando.';
-        else
-            alter table public.rdo_diario
-                add constraint rdo_diario_obra_data_unico unique (obra_id, data);
-        end if;
-    end if;
 end $$;
 
 
 -- =====================================================================
--- 5. FOTOS — tabela de metadados + bucket privado "fotos-rdo"
---    Caminho no Storage:  <obra_id>/<AAAA-MM-DD>/<uuid>.jpg
+-- 5. FOTOS — metadados + bucket privado "fotos-rdo"
+--    Arquivo no Storage:  <obra_id>/<aaaa-mm-dd>/<uuid>.jpg
 --    Capas das obras:     capas/<obra_id>.jpg
 -- =====================================================================
 create table if not exists public.rdo_fotos (
     id            uuid primary key default gen_random_uuid(),
     obra_id       uuid not null references public.obras(id) on delete restrict,
-    data          date not null,
+    data          text not null,                  -- dd/mm/aaaa (mesmo padrão do RDO)
     storage_path  text not null unique,
     legenda       text,
     largura_px    integer,
@@ -259,6 +244,17 @@ create table if not exists public.rdo_fotos (
     usuario_id    uuid references public.usuarios(id) on delete set null,
     created_at    timestamptz not null default now()
 );
+
+-- se um script anterior criou rdo_fotos.data como DATE, converte para dd/mm/aaaa
+do $$
+begin
+    if exists (select 1 from information_schema.columns
+               where table_schema='public' and table_name='rdo_fotos'
+                 and column_name='data' and data_type='date') then
+        alter table public.rdo_fotos
+            alter column data type text using to_char(data, 'DD/MM/YYYY');
+    end if;
+end $$;
 
 create index if not exists rdo_fotos_obra_data_idx on public.rdo_fotos (obra_id, data);
 
@@ -272,8 +268,9 @@ on conflict (id) do update
 
 -- =====================================================================
 -- 6. SEGURANÇA
---    O Streamlit roda no servidor com a chave SERVICE_ROLE (ignora RLS).
---    RLS ligado e sem políticas = a chave pública (anon) não lê nada.
+--    O app roda no servidor do Streamlit com a chave SERVICE_ROLE,
+--    que ignora o RLS. Com RLS ligado e sem políticas, a chave pública
+--    (anon) deixa de ler qualquer coisa — inclusive os hashes de senha.
 --    O filtro "estagiário só vê a obra dele" é aplicado pelo app.
 -- =====================================================================
 alter table public.obras             enable row level security;
@@ -284,22 +281,24 @@ alter table public.concretagem       enable row level security;
 alter table public.issues            enable row level security;
 alter table public.rdo_fotos         enable row level security;
 
+do $$
+begin
+    if exists (select 1 from information_schema.tables
+               where table_schema='public' and table_name='equipes') then
+        alter table public.equipes enable row level security;
+    end if;
+end $$;
+
 revoke all on public.usuarios from anon, authenticated;
 
 
 -- =====================================================================
 -- 7. FUNÇÃO PARA CRIAR USUÁRIO PELO SQL (bcrypt via pgcrypto)
---    O dia a dia é pela aba Administração do app; isto é para o
---    primeiro acesso ou emergências.
 -- =====================================================================
 drop function if exists public.criar_usuario(text, text, text, text, text);
 
 create function public.criar_usuario(
-    p_nome       text,
-    p_email      text,
-    p_senha      text,
-    p_perfil     text,
-    p_nome_obra  text default null
+    p_nome text, p_email text, p_senha text, p_perfil text, p_nome_obra text default null
 ) returns uuid
 language plpgsql
 security definer
@@ -318,10 +317,8 @@ begin
 
     insert into public.usuarios (nome, email, senha_hash, perfil, obra_id)
     values (p_nome, lower(trim(p_email)),
-            extensions.crypt(p_senha, extensions.gen_salt('bf', 12)),
-            p_perfil, v_obra)
+            extensions.crypt(p_senha, extensions.gen_salt('bf', 12)), p_perfil, v_obra)
     returning id into v_id;
-
     return v_id;
 end $$;
 
@@ -330,9 +327,9 @@ revoke all on function public.criar_usuario(text, text, text, text, text)
 
 
 -- =====================================================================
--- 8. COORDENADOR INICIAL  (primeiro acesso)
---    E-mail: coordenador@rdo.app   Senha: Trocar@123
---    >>> troque a senha no primeiro login (menu lateral) <<<
+-- 8. COORDENADOR INICIAL
+--    E-mail: coordenador@rdo.app    Senha: Trocar@123
+--    >>> troque a senha no primeiro acesso (menu lateral) <<<
 -- =====================================================================
 do $$
 begin
@@ -342,8 +339,8 @@ begin
     end if;
 end $$;
 
--- Exemplo: estagiário da Jardins de Nazaré (descomente e ajuste)
--- select public.criar_usuario('Nome do Estagiário', 'estagiario@construtora.com.br',
+-- Exemplo de estagiário da Jardins de Nazaré (descomente e ajuste):
+-- select public.criar_usuario('Nome do Estagiário', 'estagiario@minerva.com.br',
 --                             'Trocar@123', 'estagiario', 'Jardins de Nazaré');
 
 
@@ -357,3 +354,12 @@ select o.nome_obra,
        (select count(*) from public.issues           i where i.obra_id = o.id) as rncs
   from public.obras o
  order by o.nome_obra;
+
+-- =====================================================================
+-- PASSO SEGUINTE (fora do SQL):
+--   Streamlit Cloud > seu app > Settings > Secrets:
+--     SUPABASE_URL = "https://xxxx.supabase.co"
+--     SUPABASE_KEY = "<chave service_role>"   (Project Settings > API)
+--   Depois publique o app.py novo. Até lá o app antigo (chave anon)
+--   deixa de acessar o banco, então faça os dois passos em sequência.
+-- =====================================================================
