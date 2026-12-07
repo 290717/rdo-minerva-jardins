@@ -56,7 +56,7 @@ TERCEIROS_PADRAO = ["Equipe Própria Minerva", "Cerqueira (Empreiteira)", "Saint
                     "Fiscalização / Prefeitura", "Equipe GWF", "Equipe FG",
                     "Infra de ar-condicionado", "Outros Fornecedores"]
 FUNCOES = ["Pedreiro", "Servente", "Carpinteiro", "Armador", "Eletricista", "Encanador",
-           "Pintor", "Gesseiro", "Azulejista", "Mestre de obras", "Encarregado",
+           "Pintor", "Gesseiro", "Drywall", "Azulejista", "Mestre de obras", "Encarregado",
            "Operador de máquina", "Técnico de segurança", "Almoxarife"]
 PAVIMENTOS = ("Subsolo", "Térreo", "1º Pavimento", "2º Pavimento", "3º Pavimento",
               "4º Pavimento", "5º Pavimento", "6º Pavimento", "7º Pavimento",
@@ -65,6 +65,7 @@ FCKS = ("25 MPa", "30 MPa", "35 MPa", "40 MPa", "45 MPa")
 DISCIPLINAS = ("Alvenaria / Estrutura", "Poços Banheiros", "Hidráulica", "Elétrica",
                "Fachada / Monocapa", "Acabamento / Revestimento", "Outros")
 STATUS_RNC = ("Aberta", "Em Correção", "Concluída")
+STATUS_SERVICO = ("Iniciado", "Em Andamento", "Concluído", "Paralisado")
 DIAS_SEMANA = ["Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira",
                "Sexta-feira", "Sábado", "Domingo"]
 
@@ -1512,6 +1513,7 @@ elif pagina == "Equipes / Apartamentos":
             servico_eq = st.text_input("Serviço Executado (Ex: Alvenaria, Reboco, Elétrica)")
             qtd_pessoas = st.number_input("Quantidade de Profissionais na Equipe",
                                           min_value=1, max_value=50, value=1)
+            status_srv = st.selectbox("Status do Serviço", STATUS_SERVICO, index=1)
 
         if st.button("Salvar Alocação de Equipe", type="primary"):
             if not colab.strip():
@@ -1519,7 +1521,7 @@ elif pagina == "Equipes / Apartamentos":
             elif salvar_dados({
                 "data": fmt(data_eq), "colaborador": colab, "empresa": emp_colab,
                 "vinculo": vinculo, "funcao": funcao, "pavimento": pav, "unidade": unidade,
-                "servico": servico_eq, "quantidade": int(qtd_pessoas),
+                "servico": servico_eq, "quantidade": int(qtd_pessoas), "status": status_srv,
             }, "alocacao_equipes", OBRA_ID):
                 st.success("✅ Equipe registrada com sucesso!")
                 st.rerun()
@@ -1709,7 +1711,8 @@ elif pagina == "Coordenador Geral":
         "rdo_diario": {"clima_manha": st.column_config.SelectboxColumn("clima_manha", options=CLIMAS),
                        "clima_tarde": st.column_config.SelectboxColumn("clima_tarde", options=CLIMAS),
                        "condicao": st.column_config.SelectboxColumn("condicao", options=CONDICOES)},
-        "alocacao_equipes": {"vinculo": st.column_config.SelectboxColumn("vinculo", options=VINCULOS)},
+        "alocacao_equipes": {"vinculo": st.column_config.SelectboxColumn("vinculo", options=VINCULOS),
+                             "status": st.column_config.SelectboxColumn("status", options=STATUS_SERVICO)},
         "concretagem": {"fck": st.column_config.SelectboxColumn("fck", options=FCKS)},
         "issues": {"status": st.column_config.SelectboxColumn("status", options=STATUS_RNC),
                    "disciplina": st.column_config.SelectboxColumn("disciplina", options=DISCIPLINAS)},
