@@ -5,7 +5,7 @@
 #  Perfis
 #    • estagiario  -> acessa SOMENTE a obra vinculada no cadastro;
 #                     não vê o Coordenador Geral nem exclui registros.
-#    • coordenador -> seletor "🏢 Obra" (Todas as Obras ou uma), painel
+#    • coordenador -> seletor "Obra" (Todas as Obras ou uma), painel
 #                     com semáforo em tempo real, edição, exclusão e
 #                     cadastro de obras e usuários.
 #
@@ -16,8 +16,10 @@
 
 from __future__ import annotations
 
+import html
 import io
 import os
+import re
 import time
 import uuid
 from datetime import date, datetime
@@ -35,6 +37,7 @@ from supabase import create_client
 # ---------------------------------------------------------------------
 # CONFIGURAÇÕES
 # ---------------------------------------------------------------------
+MARCA_PADRAO = "RDO DIGITAL"                 # nome do produto (troque em Secrets: MARCA = "...")
 TZ = ZoneInfo("America/Sao_Paulo")          # o servidor do Streamlit roda em UTC
 BUCKET = "fotos-rdo"
 FOTO_LARGURA_MAX = 1024
@@ -87,7 +90,7 @@ OBS_AMARELO_TEXTO = (110, 70, 0)
 # ---------------------------------------------------------------------
 # PÁGINA E ESTILO (o mesmo menu lateral claro com botões arredondados)
 # ---------------------------------------------------------------------
-st.set_page_config(page_title="RDO Digital - Gestão de Campo", layout="wide", page_icon="🏗️")
+st.set_page_config(page_title="RDO Digital · Gestão de Campo", layout="wide", page_icon="📋")
 
 st.markdown("""
 <style>
@@ -98,15 +101,50 @@ st.markdown("""
         transition: background 0.2s;
     }
     [data-testid="stSidebar"] div[role="radiogroup"] > label:hover {
-        background-color: rgba(0, 0, 0, 0.05);
+        background-color: rgba(27, 54, 93, 0.06);
     }
     [data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:checked) {
-        background-color: #E6DDD3;
+        background-color: #E2E9F2;
+        box-shadow: inset 3px 0 0 #1B365D;
     }
     [data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:checked) * {
-        color: #1E1916 !important;
+        color: #1B365D !important;
         font-weight: 600;
     }
+    [data-testid="stSidebar"] {
+        background-color: #F4F6F9;
+        border-right: 1px solid #DDE4EC;
+    }
+    /* identidade corporativa: azul-marinho #1B365D */
+    .app-top{display:flex;justify-content:space-between;align-items:center;gap:16px;
+        background:#1B365D;color:#fff;border-radius:6px;padding:16px 22px;margin:0 0 18px}
+    .app-top .marca{font-size:1.25rem;font-weight:700;letter-spacing:.14em}
+    .app-top .sub{font-size:.82rem;color:#C9D6E6;margin-top:2px}
+    .app-top .obra{text-align:right;line-height:1.25}
+    .app-top .obra span{display:block;font-size:.72rem;color:#C9D6E6;text-transform:uppercase;letter-spacing:.08em}
+    .app-top .obra b{font-size:1rem;font-weight:600}
+    .login-top{background:#1B365D;color:#fff;border-radius:6px 6px 0 0;padding:22px 24px;margin-top:8vh}
+    .login-top .marca{font-size:1.35rem;font-weight:700;letter-spacing:.16em}
+    .login-top .sub{font-size:.82rem;color:#C9D6E6;margin-top:3px}
+    .login-txt{margin-bottom:6px}
+    .login-cliente{font-size:.72rem;color:#606870;text-transform:uppercase;letter-spacing:.08em;margin-bottom:2px}
+    .login-txt h3{margin:0 0 4px;padding:0;font-size:1.05rem;color:#1B365D;font-weight:700}
+    .login-txt p{font-size:.85rem;color:#606870;margin:0 0 10px}
+    .login-rodape{text-align:center;font-size:.75rem;color:#8A949C;margin-top:8px}
+    .sb-obra{border-left:3px solid #1B365D;padding:2px 0 2px 10px;margin:6px 0 4px;line-height:1.3}
+    .sb-obra span{display:block;font-size:.72rem;color:#606870;text-transform:uppercase;letter-spacing:.06em}
+    .sb-obra b{font-size:1rem;color:#1B365D}
+    .sb-user{line-height:1.3;margin-bottom:8px}
+    .sb-user b{display:block;font-size:.9rem}
+    .sb-user span{font-size:.75rem;color:#606870}
+    @media (max-width:700px){.app-top{flex-direction:column;align-items:flex-start}.app-top .obra{text-align:left}}
+    /* botões principais no azul-marinho da identidade */
+    button[data-testid="stBaseButton-primary"], button[data-testid="stBaseButton-primaryFormSubmit"],
+    button[kind="primary"], button[kind="primaryFormSubmit"]{
+        background-color:#1B365D !important; border-color:#1B365D !important; color:#fff !important}
+    button[data-testid="stBaseButton-primary"]:hover, button[data-testid="stBaseButton-primaryFormSubmit"]:hover,
+    button[kind="primary"]:hover, button[kind="primaryFormSubmit"]:hover{
+        background-color:#24477A !important; border-color:#24477A !important}
 </style>
 """, unsafe_allow_html=True)
 
@@ -122,6 +160,8 @@ def init_connection():
 
 
 supabase = init_connection()
+MARCA = str(st.secrets.get("MARCA", MARCA_PADRAO)).upper()
+CLIENTE = str(st.secrets.get("CLIENTE", ""))         # ex.: CLIENTE = "Construtora Minerva"
 
 
 def storage():
@@ -186,6 +226,12 @@ def limpo(v):
 def inteiro(v) -> int:
     n = pd.to_numeric(v, errors="coerce")
     return 0 if pd.isna(n) else int(n)
+
+
+def pessoas(v) -> int:
+    """Quantidade de uma alocação. Registros antigos sem quantidade contam como 1 pessoa."""
+    n = pd.to_numeric(v, errors="coerce")
+    return 1 if pd.isna(n) else int(n)
 
 
 def comprimir_foto(conteudo: bytes, largura_max=FOTO_LARGURA_MAX, qualidade=FOTO_QUALIDADE):
@@ -272,21 +318,29 @@ def erro_senha(senha: str) -> str | None:
 
 
 def tela_login():
-    _, meio, _ = st.columns([1, 1.2, 1])
+    _, meio, _ = st.columns([1, 1.15, 1])
     with meio:
-        st.markdown("<h2 style='text-align:center'>🏗️ RDO Digital</h2>"
-                    "<p style='text-align:center;color:gray'>Gestão de Campo · acesso restrito</p>",
-                    unsafe_allow_html=True)
+        cliente = (f'<div class="login-cliente">{html.escape(CLIENTE)}</div>' if CLIENTE else "")
+        st.markdown(
+            f'<div class="login-top"><div class="marca">{html.escape(MARCA)}</div>'
+            f'<div class="sub">Relatório Diário de Obra · Gestão de Campo</div></div>'
+            # só na tela de login: o formulário vira o corpo do mesmo cartão
+            '<style>[data-testid="stForm"]{border:1px solid #D5DDE7;border-top:0;'
+            'border-radius:0 0 6px 6px;margin-top:-1rem;padding:20px 24px 22px;background:#FFFFFF}</style>',
+            unsafe_allow_html=True)
         bloqueio = st.session_state.get("bloqueio_ate", 0)
         if time.time() < bloqueio:
             st.error(f"Muitas tentativas incorretas. Aguarde {int(bloqueio - time.time())} segundos.")
             st.stop()
         with st.form("login"):
+            st.markdown(f'{cliente}<div class="login-txt"><h3>Acesso ao sistema</h3>'
+                        '<p>Entre com o e-mail e a senha fornecidos pelo coordenador da obra.</p></div>',
+                        unsafe_allow_html=True)
             email = st.text_input("E-mail").strip().lower()
             senha = st.text_input("Senha", type="password")
             entrar = st.form_submit_button("Entrar", type="primary", width="stretch")
-        st.caption("<div style='text-align:center'>Engenharia 4.0 - 👷🏽‍♀️ Sara Elienai</div>",
-                   unsafe_allow_html=True)
+        st.markdown('<p class="login-rodape">Acesso restrito a colaboradores autorizados.</p>',
+                    unsafe_allow_html=True)
 
     if not entrar:
         st.stop()
@@ -331,7 +385,7 @@ def obra_escopo() -> str | None:
 def garantir_obra(obra_id) -> str:
     """Barreira antes de qualquer gravação."""
     if not obra_id:
-        st.error("Selecione uma obra em 🏢 Obra (menu lateral) para lançar dados.")
+        st.error("Selecione uma obra em 'Obra' (menu lateral) para lançar dados.")
         st.stop()
     if not eh_coordenador() and obra_id != usuario()["obra_id"]:
         st.error("Acesso negado a esta obra.")
@@ -346,8 +400,8 @@ def somente_coordenador():
 
 
 def aviso_escolher_obra():
-    st.info("Você está em **Todas as Obras**. Escolha uma obra em 🏢 Obra (menu lateral) "
-            "para lançar dados. O acompanhamento geral fica em 📊 Coordenador Geral.")
+    st.info("Você está em **Todas as Obras**. Escolha uma obra em 'Obra' (menu lateral) "
+            "para lançar dados. O acompanhamento geral fica em Coordenador Geral.")
 
 
 # =====================================================================
@@ -513,9 +567,9 @@ def texto_clima(rdo: dict) -> str:
         return "-"
     partes = []
     if m:
-        partes.append(f"Manhã {TEXTO_CLIMA.get(m, str(m).lower())}")
+        partes.append(f"Manhã {TEXTO_CLIMA[m]}" if m in TEXTO_CLIMA else f"Manhã: {m}")
     if t:
-        partes.append(f"tarde {TEXTO_CLIMA.get(t, str(t).lower())}")
+        partes.append(f"tarde {TEXTO_CLIMA[t]}" if t in TEXTO_CLIMA else f"tarde: {t}")
     s = "; ".join(partes) + "."
     horas = pd.to_numeric(rdo.get("horas_paradas"), errors="coerce")
     if not pd.isna(horas) and horas > 0:
@@ -568,7 +622,7 @@ class PDFRDO(FPDF):
 
     def n_linhas(self, largura: float, texto: str, alt_linha: float, markdown=False) -> int:
         try:
-            return max(1, len(self.multi_cell(largura, alt_linha, texto, dry_run=True,
+            return max(1, len(self.multi_cell(largura, alt_linha, texto, dry_run=True, align="L",
                                               markdown=markdown, output=MethodReturnValue.LINES)))
         except TypeError:
             return max(1, int(self.get_string_width(texto.replace("**", "")) / max(largura - 2, 1)) + 1)
@@ -586,7 +640,7 @@ class PDFRDO(FPDF):
         self.set_xy(x + 2, y)
         self.f("", tam, TEXTO)
         sep = "\n" if quebra else " "
-        self.multi_cell(w - 4, 4.2, f"**{_md(rotulo)}:**{sep}{_md(valor or '-')}", markdown=True,
+        self.multi_cell(w - 4, 4.2, f"**{_md(rotulo)}:**{sep}{_md(valor or '-')}", markdown=True, align="L",
                         new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
     def caixa(self, x, y, w, h, preenchimento=CINZA_FUNDO, borda=CINZA_BORDA):
@@ -743,7 +797,7 @@ class PDFRDO(FPDF):
             cor_txt = TEXTO
         self.set_xy(x + 3.5, y + 1.6)
         self.f("", 7.8, cor_txt)
-        self.multi_cell(w - 6, 4, md, markdown=True, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        self.multi_cell(w - 6, 4, md, markdown=True, align="L", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         self.set_xy(x, y + h + 1)
 
     # ---------------------------------------- 2. atividades
@@ -784,7 +838,7 @@ class PDFRDO(FPDF):
             self.bullet(x + 3.2, yy + 1.35)
             self.set_xy(x + 4.6, yy)
             self.f("", 7.6, TEXTO)
-            self.multi_cell(largura - 7, 3.55, self.item_md(item), markdown=True,
+            self.multi_cell(largura - 7, 3.55, self.item_md(item), markdown=True, align="L",
                             new_x=XPos.LMARGIN, new_y=YPos.NEXT)
             yy = self.get_y() + 0.5
 
@@ -858,7 +912,7 @@ class PDFRDO(FPDF):
                 y = self.get_y()
                 self.bullet(self.l_margin + 1.2, y + 1.5)
                 self.set_xy(self.l_margin + 2.4, y)
-                self.multi_cell(self.epw - 2.4, 4, self.item_md(item), markdown=True,
+                self.multi_cell(self.epw - 2.4, 4, self.item_md(item), markdown=True, align="L",
                                 new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
     # ----------------------------------------------- assinaturas
@@ -937,7 +991,7 @@ class PDFRDO(FPDF):
                 self.set_xy(x0 + 1, y0 + alt_caixa + 0.8)
                 self.f("", 7.4, TEXTO)
                 texto = f"**Foto {num:02d}**" + (f" — {_md(legenda)}" if legenda else "")
-                self.multi_cell(larg_col - 2, 3.6, texto, markdown=True)
+                self.multi_cell(larg_col - 2, 3.6, texto, markdown=True, align="L")
             self.set_xy(self.l_margin, y0 + alt_caixa + 11)
 
 
@@ -955,7 +1009,7 @@ def quadro_efetivo_do_dia(equipes: list[dict]) -> list[dict]:
         funcao = (e.get("funcao") or e.get("servico") or "-").strip()
         g = grupos.setdefault((empresa, vinculo, funcao),
                               {"ordem": ordem, "qtd": 0, "locais": {}, "nomes": []})
-        q = inteiro(e.get("quantidade"))
+        q = pessoas(e.get("quantidade"))
         g["qtd"] += q
         local = (e.get("pavimento") or "").replace("Pavimento", "Pav.").strip()
         if local:
@@ -993,8 +1047,33 @@ def frentes_do_rdo(rdo: dict) -> list[dict]:
             return frentes
     texto = rdo.get("atividades")
     if isinstance(texto, str) and texto.strip():          # RDOs antigos (texto corrido)
-        return [{"frente": "Atividades do dia", "descricao": texto}]
+        return blocos_do_texto(texto)
     return []
+
+
+def blocos_do_texto(texto: str) -> list[dict]:
+    """
+    Converte o texto corrido dos RDOs antigos em blocos:
+      '1. Instalações Hidráulicas (DWG)'      -> título de bloco
+      '*** 5º Pavimento: **Conclusão…**'      -> item '5º Pavimento: Conclusão…'
+    Remove marcas de formatação (*, #, -, •) e linhas de clima (já vão no cabeçalho).
+    """
+    blocos: list[dict] = []
+    atual = {"frente": "Atividades do dia", "itens": []}
+    for bruta in str(texto).replace("\r", "").splitlines():
+        linha = re.sub(r"[*#_`]+", "", bruta).strip(" \t-•–—")
+        if not linha or linha.lower().startswith(("condições climáticas", "condicoes climaticas", "clima")):
+            continue
+        titulo = re.match(r"^\d+(?:\.\d+)*[.)]\s+(.{3,80})$", linha)
+        if titulo and ":" not in titulo.group(1):
+            if atual["itens"]:
+                blocos.append(atual)
+            atual = {"frente": titulo.group(1).strip(), "itens": []}
+        else:
+            atual["itens"].extend(p.strip() for p in linha.split(";") if p.strip())
+    if atual["itens"]:
+        blocos.append(atual)
+    return [{"frente": b["frente"], "descricao": "; ".join(b["itens"])} for b in blocos]
 
 
 MODELOS_PDF = {"cards": "Cards em 2 colunas (recomendado)", "lista": "Lista sequencial (1 coluna)"}
@@ -1063,6 +1142,84 @@ def criar_pdf_varias_obras(obras_ids: list[str], data_txt: str, modelo: str = "c
 
 
 # =====================================================================
+# PAINEL DO COORDENADOR — status do RDO do dia (HTML corporativo)
+# =====================================================================
+CSS_PAINEL = """
+<style>
+.rdo-wrap{font-family:inherit;color:#212529;margin:4px 0 8px}
+.rdo-head{display:flex;justify-content:space-between;align-items:baseline;
+  border-bottom:2px solid #1B365D;padding-bottom:6px;margin-bottom:14px}
+.rdo-head h4{margin:0;padding:0;color:#1B365D;font-size:1.05rem;font-weight:700;
+  letter-spacing:.02em;text-transform:uppercase}
+.rdo-head span{font-size:.8rem;color:#606870}
+.rdo-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.rdo-kpi{background:#fff;border:1px solid #D5DDE7;border-left:4px solid #1B365D;border-radius:4px;padding:10px 14px}
+.rdo-kpi .r{font-size:.72rem;color:#606870;text-transform:uppercase;letter-spacing:.05em}
+.rdo-kpi .v{font-size:1.6rem;font-weight:700;color:#1B365D;line-height:1.25}
+.rdo-kpi .s{font-size:.75rem;color:#606870}
+.rdo-kpi.alerta{border-left-color:#9B2C2C}.rdo-kpi.alerta .v{color:#9B2C2C}
+.rdo-tab{width:100%;border-collapse:collapse;font-size:.88rem;background:#fff;border:1px solid #D5DDE7}
+.rdo-tab th{background:#E2E9F2;color:#1B365D;text-align:left;font-weight:600;padding:8px 12px;
+  border-bottom:1px solid #C8D2DE;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em}
+.rdo-tab td{padding:8px 12px;border-bottom:1px solid #E6EBF1}
+.rdo-tab tr:nth-child(even) td{background:#F7F9FB}
+.rdo-tab td.num{text-align:right;font-variant-numeric:tabular-nums}
+.rdo-tag{display:inline-block;padding:2px 10px;border-radius:3px;font-size:.75rem;font-weight:600;
+  letter-spacing:.03em;text-transform:uppercase}
+.rdo-tag.ok{background:#E3F0E7;color:#1E6B3A;border:1px solid #B9DCC5}
+.rdo-tag.pend{background:#F9E8E8;color:#9B2C2C;border:1px solid #EDC4C4}
+.rdo-barra{height:6px;background:#E6EBF1;border-radius:3px;overflow:hidden;margin-top:6px}
+.rdo-barra i{display:block;height:100%;background:#1B365D}
+@media (max-width:800px){.rdo-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+"""
+
+
+def painel_status_html(obras: list[dict], enviado: dict, efetivo: dict, hoje_txt: str) -> str:
+    esc = html.escape
+    total = len(obras)
+    ok = sum(1 for o in obras if o["id"] in enviado)
+    pend = total - ok
+    adesao = round(100 * ok / total) if total else 0
+    pessoas_hoje = sum(efetivo.get(o["id"], 0) for o in obras)
+
+    linhas = []
+    for o in sorted(obras, key=lambda o: (o["id"] in enviado, o["nome_obra"].lower())):
+        r = enviado.get(o["id"])
+        tag = ('<span class="rdo-tag ok">Enviado</span>' if r
+               else '<span class="rdo-tag pend">Pendente</span>')
+        hora = (hora_local(r.get("enviado_em") or r.get("created_at")) or "—") if r else "—"
+        linhas.append(
+            f"<tr><td>{esc(o['nome_obra'])}</td><td>{tag}</td><td>{hora}</td>"
+            f"<td>{esc(str((r or {}).get('elaborado_por') or '—'))}</td>"
+            f"<td class='num'>{efetivo.get(o['id'], 0)}</td></tr>")
+    corpo = "".join(linhas) or "<tr><td colspan='5'>Nenhuma obra ativa cadastrada.</td></tr>"
+
+    bloco = f"""
+<div class="rdo-wrap">
+  <div class="rdo-head"><h4>Status do RDO — {hoje_txt}</h4>
+    <span>Atualização automática a cada {SEMAFORO_SEG} s · última às {agora():%H:%M}</span></div>
+  <div class="rdo-kpis">
+    <div class="rdo-kpi"><div class="r">Obras ativas</div><div class="v">{total}</div>
+      <div class="s">em acompanhamento</div></div>
+    <div class="rdo-kpi"><div class="r">RDOs recebidos</div><div class="v">{ok} de {total}</div>
+      <div class="s">{adesao}% de adesão no dia</div>
+      <div class="rdo-barra"><i style="width:{adesao}%"></i></div></div>
+    <div class="rdo-kpi{' alerta' if pend else ''}"><div class="r">Pendentes</div><div class="v">{pend}</div>
+      <div class="s">obras sem RDO até agora</div></div>
+    <div class="rdo-kpi"><div class="r">Efetivo em obra</div><div class="v">{pessoas_hoje}</div>
+      <div class="s">colaboradores hoje</div></div>
+  </div>
+  <table class="rdo-tab">
+    <thead><tr><th>Obra</th><th>Status</th><th>Envio</th><th>Elaborado por</th>
+      <th style="text-align:right">Efetivo</th></tr></thead>
+    <tbody>{corpo}</tbody>
+  </table>
+</div>"""
+    return CSS_PAINEL + "".join(linha.strip() for linha in bloco.splitlines())
+
+
+# =====================================================================
 # LOGIN OBRIGATÓRIO
 # =====================================================================
 if not usuario():
@@ -1080,7 +1237,7 @@ with st.sidebar:
         opcoes_obra = [TODAS] + [o["id"] for o in obras_ativas]
         if st.session_state.get("obra_sel") not in opcoes_obra:
             st.session_state["obra_sel"] = TODAS
-        st.selectbox("🏢 Obra:", opcoes_obra, key="obra_sel",
+        st.selectbox("Obra", opcoes_obra, key="obra_sel",
                      format_func=lambda v: "Todas as Obras" if v == TODAS else nome_obra(v))
 
     OBRA_ID = obra_escopo()
@@ -1090,21 +1247,24 @@ with st.sidebar:
         capa = imagem_capa(OBRA)
         if capa:
             st.image(capa, width="stretch")
-        st.markdown(f'### {OBRA.get("construtora") or ""}')
-        st.caption(f'Obra: {OBRA.get("nome_obra")}')
+        st.markdown(
+            f'<div class="sb-obra"><span>{html.escape(OBRA.get("construtora") or "")}</span>'
+            f'<b>{html.escape(OBRA.get("nome_obra") or "")}</b></div>', unsafe_allow_html=True)
     else:
-        st.markdown("### 📊 Visão consolidada")
-        st.caption(f"{len(carregar_obras())} obras ativas")
+        st.markdown(f'<div class="sb-obra"><span>Visão consolidada</span>'
+                    f'<b>{len(carregar_obras())} obras ativas</b></div>', unsafe_allow_html=True)
     st.divider()
 
-    paginas = ["📋 RDO / Clima", "👷 Equipes / Apartamentos", "🚛 Concretagem", "📌 RNC (Qualidade)"]
+    paginas = ["RDO / Clima", "Equipes / Apartamentos", "Concretagem", "RNC (Qualidade)"]
     if COORD:
-        paginas += ["📊 Coordenador Geral", "⚙️ Administração"]
+        paginas += ["Coordenador Geral", "Administração"]
     pagina = st.radio("Navegação", paginas, label_visibility="collapsed")
 
     st.divider()
-    st.caption(f'👤 {USUARIO["nome"]} · {"Coordenador Geral" if COORD else "Estagiário"}')
-    with st.expander("🔑 Alterar minha senha"):
+    st.markdown(f'<div class="sb-user"><b>{html.escape(USUARIO["nome"])}</b>'
+                f'<span>{"Coordenador Geral" if COORD else "Estagiário(a)"}</span></div>',
+                unsafe_allow_html=True)
+    with st.expander("Alterar minha senha"):
         with st.form("troca_senha", clear_on_submit=True):
             atual = st.text_input("Senha atual", type="password")
             nova = st.text_input("Nova senha", type="password")
@@ -1125,19 +1285,22 @@ with st.sidebar:
     if st.button("Sair", width="stretch"):
         st.session_state.clear()
         st.rerun()
-    st.caption("Engenharia 4.0 - 👷🏽‍♀️ Sara Elienai")
 
 # --- CABEÇALHO PRINCIPAL ---
-st.title("🏗️ RDO Digital / Gestão de Campo")
 if OBRA:
-    st.caption(f'{OBRA.get("construtora") or ""} · {OBRA.get("nome_obra")}')
-st.divider()
+    _dir = (f'<span>{html.escape(OBRA.get("construtora") or "")}</span>'
+            f'<b>{html.escape(OBRA.get("nome_obra") or "")}</b>')
+else:
+    _dir = f'<span>Visão consolidada</span><b>Todas as obras ativas</b>'
+st.markdown(f'''<div class="app-top"><div><div class="marca">{html.escape(MARCA)}</div>
+<div class="sub">Relatório Diário de Obra · Gestão de Campo</div></div>
+<div class="obra">{_dir}</div></div>'''.replace("\n", ""), unsafe_allow_html=True)
 
 
 # ==========================================
 # ABA 1: RDO DIÁRIO E CLIMA + FOTOS + PDF
 # ==========================================
-if pagina == "📋 RDO / Clima":
+if pagina == "RDO / Clima":
     st.subheader("Registro Diário de Obra")
     if not OBRA_ID:
         aviso_escolher_obra()
@@ -1195,7 +1358,7 @@ if pagina == "📋 RDO / Clima":
         ca.dataframe(quadro, hide_index=True, width="stretch")
         cb.metric("Total em obra", int(quadro["Quantidade"].sum()))
     else:
-        st.caption("Nenhuma equipe lançada nesta data — registre em 👷 Equipes / Apartamentos.")
+        st.caption("Nenhuma equipe lançada nesta data — registre em Equipes / Apartamentos.")
     obs_efetivo = st.text_area(
         "Observação do efetivo", valor("obs_efetivo", ""), height=70, key=f"oe{k}",
         placeholder="Ex.: Apenas 2 carpinteiros atuaram em regime de diária na presente data.")
@@ -1328,7 +1491,7 @@ if pagina == "📋 RDO / Clima":
 # ==========================================
 # ABA 2: ALOCAÇÃO DE EQUIPES POR APARTAMENTO
 # ==========================================
-elif pagina == "👷 Equipes / Apartamentos":
+elif pagina == "Equipes / Apartamentos":
     st.subheader("Rastreabilidade de Equipes por Pavimento/Unidade")
 
     if OBRA_ID:
@@ -1376,7 +1539,7 @@ elif pagina == "👷 Equipes / Apartamentos":
 # ==========================================
 # ABA 3: CONTROLE DE CONCRETAGEM
 # ==========================================
-elif pagina == "🚛 Concretagem":
+elif pagina == "Concretagem":
     st.subheader("Controle Tecnológico de Concretagem")
 
     if OBRA_ID:
@@ -1415,7 +1578,7 @@ elif pagina == "🚛 Concretagem":
 # ==========================================
 # ABA 4: RNC (REGISTRO DE NÃO CONFORMIDADE)
 # ==========================================
-elif pagina == "📌 RNC (Qualidade)":
+elif pagina == "RNC (Qualidade)":
     st.subheader("Gestão da Qualidade - Registro de Não Conformidade (RNC)")
 
     hoje_txt = hoje_str()
@@ -1461,16 +1624,16 @@ elif pagina == "📌 RNC (Qualidade)":
 # ==========================================
 # ABA 5: PAINEL DO COORDENADOR GERAL
 # ==========================================
-elif pagina == "📊 Coordenador Geral":
+elif pagina == "Coordenador Geral":
     somente_coordenador()
-    st.subheader("Painel Executivo - Coordenador Geral")
+    st.subheader("Painel Executivo — Coordenador Geral")
 
-    # ---------- 1. SEMÁFORO DO DIA (atualiza sozinho) ----------
+    # ---------- 1. STATUS DO RDO DO DIA (atualiza sozinho) ----------
     @st.fragment(run_every=SEMAFORO_SEG)
     def semaforo_do_dia():
         obras = carregar_obras()
         hoje_txt = hoje_str()
-        rdos = (supabase.table("rdo_diario").select("obra_id,enviado_em,created_at,elaborado_por")
+        rdos = (supabase.table("rdo_diario").select("*")
                 .eq("data", hoje_txt).execute().data or [])
         equipes = (supabase.table("alocacao_equipes").select("obra_id,quantidade")
                    .eq("data", hoje_txt).execute().data or [])
@@ -1479,35 +1642,8 @@ elif pagina == "📊 Coordenador Geral":
             enviado.setdefault(r["obra_id"], r)
         efetivo: dict[str, int] = {}
         for e in equipes:
-            efetivo[e["obra_id"]] = efetivo.get(e["obra_id"], 0) + inteiro(e.get("quantidade"))
-
-        ok = sum(1 for o in obras if o["id"] in enviado)
-        st.markdown(f"#### 🚦 Semáforo do Dia — {hoje_txt}")
-        st.caption(f"Atualizado às {agora():%H:%M:%S} · atualiza sozinho a cada {SEMAFORO_SEG} s")
-        s1, s2, s3 = st.columns(3)
-        s1.metric("🟢 RDOs enviados", f"{ok} / {len(obras)}")
-        s2.metric("🔴 RDOs pendentes", len(obras) - ok)
-        s3.metric("👷 Funcionários presentes hoje", sum(efetivo.get(o["id"], 0) for o in obras))
-
-        linhas = []
-        for o in obras:
-            r = enviado.get(o["id"])
-            linhas.append({
-                "Status": "🟢 RDO Enviado Hoje" if r else "🔴 RDO Pendente",
-                "Obra": o["nome_obra"],
-                "Horário de envio": (hora_local(r.get("enviado_em") or r.get("created_at")) or "enviado")
-                                    if r else "—",
-                "Elaborado por": (r or {}).get("elaborado_por") or "—",
-                "Funcionários presentes": efetivo.get(o["id"], 0),
-            })
-        if linhas:
-            tabela = pd.DataFrame(linhas).sort_values(["Status", "Obra"], ascending=[False, True])
-            st.dataframe(tabela, hide_index=True, width="stretch",
-                         column_config={"Funcionários presentes": st.column_config.ProgressColumn(
-                             "Funcionários presentes", format="%d", min_value=0,
-                             max_value=max(max(efetivo.values(), default=1), 1))})
-        else:
-            st.info("Nenhuma obra ativa cadastrada.")
+            efetivo[e["obra_id"]] = efetivo.get(e["obra_id"], 0) + pessoas(e.get("quantidade"))
+        st.markdown(painel_status_html(obras, enviado, efetivo, hoje_txt), unsafe_allow_html=True)
 
     semaforo_do_dia()
     st.divider()
@@ -1519,7 +1655,7 @@ elif pagina == "📊 Coordenador Geral":
     df_rnc_geral = carregar_dados("issues")
 
     datas_eq = ordenar_datas(df_eq_geral["data"].dropna()) if "data" in df_eq_geral.columns else []
-    data_painel = (st.selectbox("📅 Selecione a Data para consultar o Efetivo:", datas_eq)
+    data_painel = (st.selectbox("Data para consultar o efetivo", datas_eq)
                    if datas_eq else hoje_str())
     total_func_dia = 0
     if not df_eq_geral.empty and "data" in df_eq_geral.columns:
@@ -1527,8 +1663,8 @@ elif pagina == "📊 Coordenador Geral":
         total_func_dia = int(pd.to_numeric(df_eq_dia.get("quantidade"), errors="coerce").fillna(1).sum()) \
             if not df_eq_dia.empty else 0
     c_top1, c_top2 = st.columns(2)
-    c_top1.metric("📅 Data de Referência", data_painel)
-    c_top2.metric("👷 Total de Funcionários no Dia", f"{total_func_dia} colaboradores")
+    c_top1.metric("Data de referência", data_painel)
+    c_top2.metric("Total de colaboradores no dia", f"{total_func_dia} colaboradores")
 
     if OBRA_ID is None and not df_eq_geral.empty:
         por_obra = df_eq_geral[df_eq_geral["data"] == data_painel].copy()
@@ -1591,7 +1727,7 @@ elif pagina == "📊 Coordenador Geral":
             base.insert(0, "Nº", range(1, len(base) + 1))
             travadas = ["Nº", "Obra"] + (["atividades"] if nome_tab == "rdo_diario" else [])
             if nome_tab == "rdo_diario":
-                st.caption("As atividades por frente são editadas em 📋 RDO / Clima (selecione a obra e o dia).")
+                st.caption("As atividades por frente são editadas em RDO / Clima (selecione a obra e o dia).")
             df_editado = st.data_editor(
                 base, column_config={"id": None, **configs[nome_tab]},
                 disabled=[c for c in travadas if c in base.columns],
@@ -1667,10 +1803,10 @@ elif pagina == "📊 Coordenador Geral":
 # ==========================================
 # ABA 6: ADMINISTRAÇÃO (obras e usuários)
 # ==========================================
-elif pagina == "⚙️ Administração":
+elif pagina == "Administração":
     somente_coordenador()
     st.subheader("Administração")
-    s_obras, s_users = st.tabs(["🏢 Obras", "👥 Usuários / Estagiários"])
+    s_obras, s_users = st.tabs(["Obras", "Usuários / Estagiários"])
 
     def enviar_capa(obra_id: str, arquivo) -> str:
         conteudo, _, _ = comprimir_foto(arquivo.getvalue())
