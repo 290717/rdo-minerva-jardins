@@ -1971,14 +1971,32 @@ elif pagina == "Administração":
             ed = st.data_editor(base, hide_index=True, width="stretch", key="ed_obras",
                                 disabled=["id"], column_config={"id": None})
             if st.button("💾 Salvar obras"):
-                for i in base.index:
-                    mudou = {c: limpo(ed.at[i, c]) for c in base.columns
-                             if c != "id" and limpo(ed.at[i, c]) != limpo(base.at[i, c])}
-                    if mudou:
-                        supabase.table("obras").update(mudou).eq("id", base.at[i, "id"]).execute()
-                carregar_obras.clear()
-                st.success("✅ Obras atualizadas.")
-                st.rerun()
+                nomes = [str(limpo(ed.at[i, "nome_obra"]) or "").strip() for i in base.index]
+                if any(not n for n in nomes):
+                    st.error("O nome da obra não pode ficar em branco. Para tirar uma obra da lista, "
+                             "desmarque a coluna **ativa** em vez de apagar o nome.")
+                elif len({n.lower() for n in nomes}) < len(nomes):
+                    st.error("Há duas obras com o mesmo nome. Cada obra precisa de um nome diferente.")
+                else:
+                    falhas = []
+                    for i in base.index:
+                        mudou = {c: limpo(ed.at[i, c]) for c in base.columns
+                                 if c != "id" and limpo(ed.at[i, c]) != limpo(base.at[i, c])}
+                        if "nome_obra" in mudou:
+                            mudou["nome_obra"] = str(mudou["nome_obra"]).strip()
+                        if "ativa" in mudou:
+                            mudou["ativa"] = bool(mudou["ativa"])
+                        if mudou:
+                            try:
+                                supabase.table("obras").update(mudou).eq("id", base.at[i, "id"]).execute()
+                            except Exception as e:
+                                falhas.append(f"{base.at[i, 'nome_obra']}: {e}")
+                    carregar_obras.clear()
+                    if falhas:
+                        st.error("Algumas obras não foram salvas:\n\n" + "\n\n".join(falhas))
+                    else:
+                        st.success("✅ Obras atualizadas.")
+                        st.rerun()
 
             with st.expander("Empresas de cada obra", expanded=True):
                 st.caption("Essas empresas aparecem para escolha em Equipes e em Empresas / Visitas do RDO. "
