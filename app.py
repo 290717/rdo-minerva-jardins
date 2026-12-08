@@ -2078,6 +2078,25 @@ elif pagina == "Administração":
             por_id = {u["id"]: u for u in users}
             alvo = por_id[st.selectbox("Usuário", list(por_id), key="adm_user",
                                        format_func=lambda i: f'{por_id[i]["nome"]} ({por_id[i]["email"]})')]
+            e1, e2 = st.columns([3, 1])
+            novo_email = e1.text_input("E-mail (login)", alvo["email"], key=f"adm_email_{alvo['id']}")
+            e2.write(""); e2.write("")
+            if e2.button("✉️ Salvar e-mail", key="adm_email_btn"):
+                novo_email = (novo_email or "").strip().lower()
+                if "@" not in novo_email or "." not in novo_email.split("@")[-1]:
+                    st.error("Informe um e-mail válido.")
+                elif novo_email == (alvo["email"] or "").lower():
+                    st.info("O e-mail não mudou.")
+                elif any((u["email"] or "").lower() == novo_email for u in users):
+                    st.error("Esse e-mail já está em uso por outro usuário.")
+                else:
+                    try:
+                        supabase.table("usuarios").update({"email": novo_email}).eq("id", alvo["id"]).execute()
+                        st.success(f"✅ E-mail alterado para {novo_email}. A senha continua a mesma.")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Não foi possível alterar o e-mail. Detalhe: {e}")
+
             c1, c2, c3 = st.columns(3)
             with c1:
                 nova_senha = st.text_input("Nova senha", type="password", key="adm_senha")
