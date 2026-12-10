@@ -839,8 +839,13 @@ class PDFRDO(FPDF):
     # ---------------------------------------- 2. atividades
     @staticmethod
     def itens_de(descricao) -> list[str]:
-        return [i.strip(" •-;\t") for i in str(descricao or "").replace(";", "\n").splitlines()
-                if i.strip(" •-;\t")]
+        saida = []
+        for i in str(descricao or "").replace(";", "\n").splitlines():
+            i = re.sub(r"\s*/\s*-+\s*(?=:|$)", "", i.strip(" •;\t"))   # 'Térreo / -:' -> 'Térreo:'
+            i = i.strip(" •-;\t").rstrip(":").strip()                     # sem ':' solto no fim
+            if i and i != "-":
+                saida.append(i)
+        return saida
 
     @staticmethod
     def item_md(item: str) -> str:
@@ -856,20 +861,29 @@ class PDFRDO(FPDF):
         self.ellipse(x, y, 1.05, 1.05, style="F")
 
     # modelo 2 — cards em duas colunas
-    def altura_card(self, largura: float, itens: list[str]) -> float:
+    def altura_card(self, largura: float, itens: list[str], titulo: str = "") -> float:
         self.f("", 7.6)
         corpo = sum(self.n_linhas(largura - 7, self.item_md(i), 3.55, True) * 3.55 + 0.5 for i in itens)
-        return 8.8 + corpo + 1.8
+        return self.altura_titulo(largura, titulo) + 8.8 + corpo + 1.8
+
+    def altura_titulo(self, largura: float, titulo: str) -> float:
+        """Espaço extra quando o título do card ocupa mais de uma linha."""
+        self.f("B", 8.2)
+        n = self.n_linhas(largura - 1.4, _t(titulo), 4.0)
+        self.f("", 7.6)
+        return (n - 1) * 4.0
 
     def desenhar_card(self, x, y, largura, altura, titulo, itens):
         self.traco(CINZA_BORDA, 0.25)
         self.rect(x, y, largura, altura, style="D")
-        self.set_xy(x + 0.7, y + 1.8)
+        extra = self.altura_titulo(largura, titulo)
+        self.set_xy(x + 0.7, y + 2.1)
         self.f("B", 8.2, MARINHO)
-        self.cell(largura - 1.4, 4.6, self.cortar(titulo, largura - 2))
+        self.multi_cell(largura - 1.4, 4.0, _t(titulo), align="L",
+                        new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         self.traco(CINZA_BORDA, 0.2)
-        self.line(x + 2.5, y + 7.0, x + largura - 2.5, y + 7.0)
-        yy = y + 8.3
+        self.line(x + 2.5, y + 7.0 + extra, x + largura - 2.5, y + 7.0 + extra)
+        yy = y + 8.3 + extra
         for item in itens:
             self.bullet(x + 3.2, yy + 1.35)
             self.set_xy(x + 4.6, yy)
@@ -886,7 +900,7 @@ class PDFRDO(FPDF):
             itens = self.itens_de(fr.get("descricao"))
             if itens:
                 titulo = f'{len(cards) + 1}. {fr.get("frente") or "Geral"}'
-                cards.append((titulo, itens, self.altura_card(larg, itens)))
+                cards.append((titulo, itens, self.altura_card(larg, itens, titulo)))
         if not cards:
             return
 
@@ -940,8 +954,8 @@ class PDFRDO(FPDF):
             self.ln(1.2)
             self.set_x(self.l_margin - 1.8)
             self.f("B", 8.4, MARINHO)
-            self.cell(self.epw, 5, self.cortar(f'2.{n}. {fr.get("frente") or "Geral"}', self.epw),
-                      new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            self.multi_cell(self.epw, 5, _t(f'2.{n}. {fr.get("frente") or "Geral"}'), align="L",
+                            new_x=XPos.LMARGIN, new_y=YPos.NEXT)
             for item in itens:
                 self.f("", 7.8, TEXTO)
                 self.caber(5)
@@ -1115,7 +1129,8 @@ def blocos_do_texto(texto: str) -> list[dict]:
 MODELOS_PDF = {"cards": "Cards em 2 colunas (recomendado)", "lista": "Lista sequencial (1 coluna)"}
 
 
-def criar_pdf_rdo(obra_id: str, data_txt: str, pdf: PDFRDO | None = None, modelo: str = "cards"):
+def criar_pdf_rdo(obra_id: str, data_txt: str, pdf: PDFRDO | None = None, modelo: str = "cards",
+                  com_fotos: bool = True):
     """
     Gera o RDO de UMA obra na data escolhida (texto dd/mm/aaaa): busca o
     rdo_diario, TODAS as equipes de alocacao_equipes do mesmo dia e as fotos
@@ -1129,7 +1144,7 @@ def criar_pdf_rdo(obra_id: str, data_txt: str, pdf: PDFRDO | None = None, modelo
     rdo = rdos[-1] if rdos else {}
     equipes = (supabase.table("alocacao_equipes").select("*").eq("obra_id", obra_id)
                .eq("data", data_txt).order("id").execute().data or [])
-    fotos = listar_fotos(obra_id, data_txt)
+    fotos = listar_fotos(obra_id, data_txt) if com_fotos else []
 
     externo = pdf is not None
     pdf = pdf or PDFRDO(modelo)
@@ -1174,6 +1189,17 @@ def criar_pdf_varias_obras(obras_ids: list[str], data_txt: str, modelo: str = "c
     pdf = PDFRDO(modelo)
     for oid in obras_ids:
         criar_pdf_rdo(oid, data_txt, pdf)
+    return bytes(pdf.output())
+
+
+def criar_pdf_periodo(pares: list[tuple[str, str]], modelo: str = "cards",
+                      com_fotos: bool = True, progresso=None) -> bytes:
+    """Um PDF só com vários RDOs: lista de (obra_id, data dd/mm/aaaa), na ordem recebida."""
+    pdf = PDFRDO(modelo)
+    for n, (obra_id, data_txt) in enumerate(pares, 1):
+        criar_pdf_rdo(obra_id, data_txt, pdf, com_fotos=com_fotos)
+        if progresso:
+            progresso(n / len(pares), f"{nome_obra(obra_id)} · {data_txt} ({n}/{len(pares)})…")
     return bytes(pdf.output())
 
 
@@ -1414,7 +1440,8 @@ if pagina == "RDO / Clima":
         for e in df_eq_dia.to_dict("records"):
             servico = str(e.get("servico") or e.get("funcao") or "Serviços gerais").strip()
             bloco = f'{servico} ({e["empresa"]})' if e.get("empresa") else servico
-            local = " / ".join(str(x) for x in [e.get("pavimento"), e.get("unidade")] if x)
+            local = " / ".join(str(x).strip() for x in [e.get("pavimento"), e.get("unidade")]
+                               if x and str(x).strip() not in ("-", "—"))
             item = f"{local}: " if local else ""
             if item and item not in sugestao.setdefault(bloco, []):
                 sugestao[bloco].append(item)
@@ -1835,6 +1862,11 @@ elif pagina == "Coordenador Geral":
                 st.info(f"Nenhum registro encontrado em {nome_tab}.")
                 continue
             base = com_coluna_obra(df_tab).drop(columns=COLUNAS_OCULTAS, errors="ignore")
+            col_data = next((c for c in ("data", "data_abertura") if c in base.columns), None)
+            if col_data:                                   # mais recentes primeiro
+                base = base.assign(_ord=pd.to_datetime(base[col_data], dayfirst=True, errors="coerce"))
+                base = base.sort_values(["_ord", "id"], ascending=False, na_position="last") \
+                           .drop(columns="_ord")
             base = base.reset_index(drop=True)
             base.insert(0, "Nº", range(1, len(base) + 1))
             travadas = ["Nº", "Obra"] + (["atividades"] if nome_tab == "rdo_diario" else [])
@@ -1881,6 +1913,45 @@ elif pagina == "Coordenador Geral":
                                file_name=f"RDO_{nome}_{para_data(data_pdf):%Y%m%d}.pdf")
     else:
         st.info("Nenhum RDO salvo ainda.")
+
+    # ---------- 5b. VÁRIOS DIAS E VÁRIAS OBRAS EM UM PDF SÓ ----------
+    if datas_rdo:
+        with st.expander("📚 Vários dias e obras em um PDF só (para imprimir tudo de uma vez)"):
+            obras_com_rdo = sorted(set(df_rdo_geral["obra_id"].dropna()), key=nome_obra)
+            obras_per = st.multiselect("Obras (já vêm todas marcadas)", obras_com_rdo, default=obras_com_rdo,
+                                       format_func=nome_obra, key="per_obras")
+            pares_todos = [(o, x) for o, x in zip(df_rdo_geral["obra_id"], df_rdo_geral["data"])
+                           if o in obras_per and para_data(x)]
+            dts = [para_data(x) for _, x in pares_todos]
+            if dts:
+                c1, c2 = st.columns(2)
+                ini = c1.date_input("De", min(dts), format="DD/MM/YYYY", key="per_ini")
+                fim = c2.date_input("Até", max(dts), format="DD/MM/YYYY", key="per_fim")
+                pares = sorted({(o, x) for o, x in pares_todos if ini <= para_data(x) <= fim},
+                               key=lambda p: (nome_obra(p[0]), para_data(p[1])))   # obra a obra, por data
+                st.caption(f"{len(pares)} RDO(s) de {len({o for o, _ in pares})} obra(s) neste período. "
+                           "Sai obra por obra, cada uma em ordem de data.")
+                c3, c4 = st.columns(2)
+                modelo_per = c3.radio("Layout", list(MODELOS_PDF), format_func=MODELOS_PDF.get,
+                                      key="per_modelo")
+                fotos_per = c4.checkbox("Incluir as páginas de fotos", value=False, key="per_fotos",
+                                        help="Com fotos o PDF fica bem maior e demora mais para montar.")
+                limite = 40 if fotos_per else 90
+                if len(pares) > limite:
+                    st.warning(f"São {len(pares)} RDOs. Escolha um período menor (até {limite} RDOs por vez), "
+                               "para o app não ficar sem memória.")
+                elif pares and st.button("Preparar PDF", key="per_btn"):
+                    barra = st.progress(0.0, text="Montando o PDF…")
+                    pdf_per = criar_pdf_periodo(pares, modelo_per, fotos_per,
+                                                progresso=lambda p, t: barra.progress(p, text=t))
+                    barra.empty()
+                    nome = (nome_obra(pares[0][0]).replace(" ", "_")
+                            if len({o for o, _ in pares}) == 1 else "Todas_as_Obras")
+                    st.download_button("📥 Baixar PDF", pdf_per, mime="application/pdf",
+                                       file_name=f"RDOs_{nome}_{ini:%Y%m%d}_a_{fim:%Y%m%d}.pdf",
+                                       key="per_down")
+            else:
+                st.info("Nenhum RDO para as obras escolhidas.")
 
     # ---------- 6. EXCLUSÃO DE REGISTROS ----------
     st.divider()
