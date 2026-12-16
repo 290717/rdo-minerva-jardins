@@ -233,6 +233,11 @@ def inteiro(v) -> int:
     return 0 if pd.isna(n) else int(n)
 
 
+def registros(df: pd.DataFrame) -> list[dict]:
+    """Linhas do DataFrame como dicts, com célula vazia (NaN) virando None."""
+    return df.astype(object).where(df.notna(), None).to_dict("records")
+
+
 def pessoas(v) -> int:
     """Quantidade de uma alocação. Registros antigos sem quantidade contam como 1 pessoa."""
     n = pd.to_numeric(v, errors="coerce")
@@ -1052,11 +1057,17 @@ def quadro_efetivo_do_dia(equipes: list[dict]) -> list[dict]:
     • Uma pessoa só (ex.: engenheiro)  -> 'Engenheiro Civil (William Martins)'
     • Mesma função em vários locais    -> 'Ajudante (2 Cobertura + 2 Térreo)'
     """
+    def txt(v) -> str:                     # None, NaN (célula vazia) e números viram texto seguro
+        if v is None or (isinstance(v, float) and v != v):
+            return ""
+        return str(v).strip()
+
     grupos: dict[tuple, dict] = {}
     for ordem, e in enumerate(equipes):
-        empresa = (e.get("empresa") or "-").strip()
+        e = {k: txt(v) if k != "quantidade" else v for k, v in e.items()}
+        empresa = e.get("empresa") or "-"
         vinculo = e.get("vinculo") or "-"
-        funcao = (e.get("funcao") or e.get("servico") or "-").strip()
+        funcao = e.get("funcao") or e.get("servico") or "-"
         g = grupos.setdefault((empresa, vinculo, funcao),
                               {"ordem": ordem, "qtd": 0, "locais": {}, "nomes": []})
         q = pessoas(e.get("quantidade"))
@@ -1416,7 +1427,7 @@ if pagina == "RDO / Clima":
     st.markdown("##### 👷 Efetivo do dia")
     df_eq_dia = carregar_dados("alocacao_equipes", data=data_str)
     if not df_eq_dia.empty:
-        quadro = pd.DataFrame(quadro_efetivo_do_dia(df_eq_dia.to_dict("records")))
+        quadro = pd.DataFrame(quadro_efetivo_do_dia(registros(df_eq_dia)))
         quadro.columns = ["Empresa", "Vínculo / Regime", "Função / Frente de Serviço", "Quantidade"]
         ca, cb = st.columns([4, 1])
         ca.dataframe(quadro, hide_index=True, width="stretch")
@@ -1437,7 +1448,7 @@ if pagina == "RDO / Clima":
     frentes_ini = frentes_do_rdo(atual)
     if not frentes_ini and not df_eq_dia.empty:
         sugestao: dict[str, list[str]] = {}
-        for e in df_eq_dia.to_dict("records"):
+        for e in registros(df_eq_dia):
             servico = str(e.get("servico") or e.get("funcao") or "Serviços gerais").strip()
             bloco = f'{servico} ({e["empresa"]})' if e.get("empresa") else servico
             local = " / ".join(str(x).strip() for x in [e.get("pavimento"), e.get("unidade")]
