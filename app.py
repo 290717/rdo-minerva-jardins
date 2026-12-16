@@ -238,6 +238,13 @@ def registros(df: pd.DataFrame) -> list[dict]:
     return df.astype(object).where(df.notna(), None).to_dict("records")
 
 
+def linha_valida(e: dict) -> bool:
+    """Lançamento de equipe com algum conteúdo (linhas apagadas/vazias não contam)."""
+    def tem(v):
+        return v is not None and not (isinstance(v, float) and v != v) and str(v).strip() not in ("", "-")
+    return any(tem(e.get(c)) for c in ("empresa", "funcao", "servico", "colaborador"))
+
+
 def pessoas(v) -> int:
     """Quantidade de uma alocação. Registros antigos sem quantidade contam como 1 pessoa."""
     n = pd.to_numeric(v, errors="coerce")
@@ -1065,6 +1072,8 @@ def quadro_efetivo_do_dia(equipes: list[dict]) -> list[dict]:
     grupos: dict[tuple, dict] = {}
     for ordem, e in enumerate(equipes):
         e = {k: txt(v) if k != "quantidade" else v for k, v in e.items()}
+        if not any(e.get(c) for c in ("empresa", "funcao", "servico", "colaborador")):
+            continue                       # linha apagada/vazia: não conta no efetivo
         empresa = e.get("empresa") or "-"
         vinculo = e.get("vinculo") or "-"
         funcao = e.get("funcao") or e.get("servico") or "-"
@@ -1426,8 +1435,9 @@ if pagina == "RDO / Clima":
     # ---- efetivo do dia (vem da aba Equipes)
     st.markdown("##### 👷 Efetivo do dia")
     df_eq_dia = carregar_dados("alocacao_equipes", data=data_str)
-    if not df_eq_dia.empty:
-        quadro = pd.DataFrame(quadro_efetivo_do_dia(registros(df_eq_dia)))
+    linhas_quadro = quadro_efetivo_do_dia(registros(df_eq_dia)) if not df_eq_dia.empty else []
+    if linhas_quadro:
+        quadro = pd.DataFrame(linhas_quadro)
         quadro.columns = ["Empresa", "Vínculo / Regime", "Função / Frente de Serviço", "Quantidade"]
         ca, cb = st.columns([4, 1])
         ca.dataframe(quadro, hide_index=True, width="stretch")
@@ -1624,7 +1634,7 @@ elif pagina == "Equipes / Apartamentos":
         if dia.empty:
             st.info(f"Nenhuma equipe lançada em {data_ver}.")
         else:
-            total_dia = sum(pessoas(q) for q in dia.get("quantidade", []))
+            total_dia = sum(pessoas(e.get("quantidade")) for e in registros(dia) if linha_valida(e))
             st.caption(f"{len(dia)} lançamento(s) · {total_dia} colaborador(es) em {data_ver}. "
                        "Dê dois cliques numa célula para editar e clique em Salvar alterações."
                        + (" Marque **Excluir** para apagar uma linha." if COORD else ""))
@@ -1784,13 +1794,16 @@ elif pagina == "Coordenador Geral":
         hoje_txt = hoje_str()
         rdos = (supabase.table("rdo_diario").select("*")
                 .eq("data", hoje_txt).execute().data or [])
-        equipes = (supabase.table("alocacao_equipes").select("obra_id,quantidade")
+        equipes = (supabase.table("alocacao_equipes")
+                   .select("obra_id,quantidade,empresa,funcao,servico,colaborador")
                    .eq("data", hoje_txt).execute().data or [])
         enviado = {}
         for r in rdos:
             enviado.setdefault(r["obra_id"], r)
         efetivo: dict[str, int] = {}
         for e in equipes:
+            if not linha_valida(e):
+                continue
             efetivo[e["obra_id"]] = efetivo.get(e["obra_id"], 0) + pessoas(e.get("quantidade"))
         st.markdown(painel_status_html(obras, enviado, efetivo, hoje_txt), unsafe_allow_html=True)
 
